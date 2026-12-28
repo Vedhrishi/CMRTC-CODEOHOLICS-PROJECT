@@ -25,6 +25,8 @@ export type Me = {
   reason: string
   admin: boolean
   serverTime: number
+  /** The Google account's name, only before the player has joined. */
+  suggested?: string | null
 }
 export type Rank = {
   rank: number
@@ -33,6 +35,8 @@ export type Rank = {
   points: number
   tokens: number
   online: boolean
+  /** When they last played, in milliseconds. */
+  last?: number
   me: boolean
 }
 /** size is the brush width as a share of the wall's height, 0.002 to 0.1. Points run from 0 to 1. */
@@ -65,6 +69,7 @@ export async function signOut() {
   await cloud?.auth.signOut()
 }
 export const me = () => call<Me>('me')
+/** The name is fixed after the first join. Later calls only change the character. */
 export const join = (name: string, character: Character) => call<Me>('join', { name, looks: character })
 export const beat = (b: { x: number; z: number; activity: Activity | null; inputs: number; partners?: string[] }) =>
   call<Me>('beat', b)

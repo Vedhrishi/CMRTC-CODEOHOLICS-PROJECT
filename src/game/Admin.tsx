@@ -13,6 +13,7 @@ export type AdminData = {
     id: string
     name: string
     email: string
+    google?: string | null
     level: number
     points: number
     tokens: number
@@ -26,6 +27,13 @@ export type AdminData = {
   graffiti: Painted[]
   log: { at: string; action: string; target: string; reason: string; by: string }[]
 }
+type Ask = 'kick' | 'ban' | 'rename' | 'erase'
+const asks: Record<Ask, [title: string, label: string, button: string]> = {
+  kick: ['Kick', 'Reason, shown to the player', 'Kick for 15 minutes'],
+  ban: ['Ban', 'Reason, shown to the player', 'Ban'],
+  rename: ['Correct the name of', 'Real name', 'Save name'],
+  erase: ['Erase', 'This deletes their account and everything they did, and cannot be undone. Type their name to confirm.', 'Erase for good'],
+}
 const words = { pending: 'Waiting for approval', kicked: 'Kicked', banned: 'Banned' }
 const time = (s: string) =>
   new Date(s).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
@@ -35,7 +43,7 @@ export default function Admin({ inside = false }: { inside?: boolean }) {
   const [data, set] = useState<AdminData>(),
     [search, find] = useState(''),
     [error, fail] = useState(''),
-    [ask, choose] = useState<{ id: string; name: string; action: 'kick' | 'ban' }>(),
+    [ask, choose] = useState<{ id: string; name: string; action: Ask }>(),
     [reason, write] = useState(''),
     [wall, pick] = useState(''),
     [drawings, show] = useState<Painted[]>([])
@@ -153,6 +161,7 @@ export default function Admin({ inside = false }: { inside?: boolean }) {
                       {p.name}
                       {p.admin && ' (admin)'}
                       <div className={css.quiet}>{p.email}</div>
+                      {p.google && p.google !== p.name && <div className={css.quiet}>Google name: {p.google}</div>}
                       {p.mismatch && (
                         <div className={css.warn}>Balance was changed by hand in the database</div>
                       )}
@@ -183,6 +192,24 @@ export default function Admin({ inside = false }: { inside?: boolean }) {
                                 {action === 'kick' ? 'Kick for 15 min' : 'Ban'}
                               </button>
                             ))}
+                        <button
+                          onClick={() => {
+                            write(p.name)
+                            choose({ id: p.id, name: p.name, action: 'rename' })
+                          }}
+                        >
+                          Correct name
+                        </button>
+                        {data.owner && !p.self && !p.admin && (
+                          <button
+                            onClick={() => {
+                              write('')
+                              choose({ id: p.id, name: p.name, action: 'erase' })
+                            }}
+                          >
+                            Erase
+                          </button>
+                        )}
                         {data.owner && !p.self && p.status === 'active' && (
                           <button onClick={() => player(p.id, p.admin ? 'remove admin' : 'make admin')}>
                             {p.admin ? 'Remove admin' : 'Make admin'}
@@ -226,19 +253,21 @@ export default function Admin({ inside = false }: { inside?: boolean }) {
             style={{ maxWidth: 420 }}
             onSubmit={async (e) => {
               e.preventDefault()
-              await player(ask.id, ask.action, reason)
+              if (ask.action === 'rename' || ask.action === 'erase')
+                await act('admin_' + ask.action, { player: ask.id, name: reason })
+              else await player(ask.id, ask.action, reason)
               choose(undefined)
             }}
           >
             <h1>
-              {ask.action === 'kick' ? 'Kick' : 'Ban'} {ask.name}
+              {asks[ask.action][0]} {ask.name}
             </h1>
             <label>
-              Reason, shown to the player
+              {asks[ask.action][1]}
               <input className={css.field} required maxLength={300} autoFocus value={reason} onChange={(e) => write(e.target.value)} />
             </label>
             <div className={css.row}>
-              <button className={css.main}>{ask.action === 'kick' ? 'Kick for 15 minutes' : 'Ban'}</button>
+              <button className={css.main}>{asks[ask.action][2]}</button>
               <button type="button" onClick={() => choose(undefined)}>
                 Cancel
               </button>

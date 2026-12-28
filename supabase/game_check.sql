@@ -47,11 +47,18 @@ begin
  perform public.game_join('Asha','{"hair":1}');
  perform pg_temp.want(public.game_join('Asha','{"model":"sana","height":1e300}')->'character'='{"model":"sana"}' and public.game_join('Asha','{"model":{"a":1}}')->'character'='{"model":"arjun"}','only known characters are saved');
  perform pg_temp.act(2);
- perform pg_temp.fails($q$select public.game_join('asha','{}')$q$,'That name is taken');
- perform pg_temp.fails($q$select public.game_join('x@y.com','{}')$q$,'Use 3 to 20%');
+ perform pg_temp.fails($q$select public.game_join('asha','{}')$q$,'Someone already has that name%');
+ perform pg_temp.fails($q$select public.game_join('x@y.com','{}')$q$,'Use your real name in English%');
  perform pg_temp.fails($q$select public.game_join('Admin','{}')$q$,'That name is reserved');
- for i in 1..7 loop perform pg_temp.fails(format('select public.game_join(%L,''{}'')',(array['Owner','0wner','The Owner','Adm1n x','Staff','A.s.h.a','Asha CMRTC'])[i]),'That name is %');end loop;
- for i in 2..5 loop perform pg_temp.act(i);perform public.game_join('Player '||i,'{}');end loop;
+ for i in 1..4 loop perform pg_temp.fails(format('select public.game_join(%L,''{}'')',(array['Owner','The Owner','Staff','Asha CMRTC'])[i]),'That name is reserved');end loop;
+ perform pg_temp.fails($q$select public.game_join('A.s.h.a','{}')$q$,'Someone already has that name%');
+ for i in 1..12 loop perform pg_temp.fails(format('select public.game_join(%L,''{}'')',(array['0wner','Rahul99','xX_King_Xx','Test','Player','Batman','aaaa','Qwerty','Bcdfg','Mr Fuck','A B','అభి'])[i]),'Use your real name%');end loop;
+ for i in 1..9 loop perform game.real_name((array['Modi Kumar','Dickson Raj','D''Souza Maria','K. Sai Teja','Abdul-Rahman','Ng Wei','Sai Krishna Reddy Yellareddygari','Shitij Verma','Assam Khan'])[i]);end loop;
+ insert into auth.identities(user_id,provider,identity_data) values(auth.uid(),'google','{"full_name":"  Checker   A "}');
+ perform pg_temp.want(public.game_me()->>'suggested'='Checker A','the Google name is offered before joining');
+ for i in 2..5 loop perform pg_temp.act(i);perform public.game_join('Checker '||chr(63+i),'{}');end loop;
+ perform pg_temp.fails($q$select public.game_join('Someone New','{}')$q$,'Your name stays the same%');
+ perform pg_temp.want(public.game_join('Checker D','{"model":"priya"}')->'character'->>'model'='priya' and public.game_me()->'suggested'='null','a player can change character but not name');
 
  -- Sport: 5 tokens a minute, and only for time really played on the ground
  perform pg_temp.beat(1,900,-80,-80,'cricket');
@@ -184,7 +191,7 @@ begin
  perform public.game_admin_graffiti(key,true);
  perform pg_temp.want(jsonb_array_length(public.game_graffiti('wall-gate'))=1,'admin can restore a drawing');
  perform pg_temp.want(jsonb_array_length(public.game_admin_wall('wall-gate'))=1,'admin sees every drawing on a wall');
- insert into game.graffiti(player,wall,art,painted) select p.id,'wall-court','{"strokes":[]}',clock_timestamp()-make_interval(hours=>g) from game.players p,generate_series(1,100) g where p.status='active' and p.name ~ '^(Asha|Player [2-5])$';
+ insert into game.graffiti(player,wall,art,painted) select p.id,'wall-court','{"strokes":[]}',clock_timestamp()-make_interval(hours=>g) from game.players p,generate_series(1,100) g where p.status='active' and p.name ~ '^(Asha|Checker [A-D])$';
  perform pg_temp.want(jsonb_array_length(public.game_graffiti('wall-court'))=500,'500 drawings on one wall all load');
  perform pg_temp.want(jsonb_array_length(public.game_graffiti('wall-court',(extract(epoch from clock_timestamp()-interval '90 minutes')*1000)::numeric))=5,'only newer drawings load when asked');
  perform pg_temp.act(2);
@@ -212,6 +219,16 @@ begin
  perform public.game_admin_player('00000000-0000-4000-8000-000000000004','make admin');
  perform pg_temp.act(4);
  perform pg_temp.fails($q$select public.game_admin_player('00000000-0000-4000-8000-000000000003','ban','x')$q$,'Remove their admin role first');
+ perform public.game_admin_rename('00000000-0000-4000-8000-000000000005','Checker Dee');
+ perform pg_temp.want((select p.name from game.players p where p.id='00000000-0000-4000-8000-000000000005')='Checker Dee','an admin can correct a name');
+ perform pg_temp.fails($q$select public.game_admin_rename('00000000-0000-4000-8000-000000000005','Asha')$q$,'Someone already has that name%');
+ perform pg_temp.fails($q$select public.game_admin_erase('00000000-0000-4000-8000-000000000005','Checker Dee')$q$,'Admins only');
+ perform pg_temp.act(5);
+ perform pg_temp.fails($q$select public.game_admin_rename('00000000-0000-4000-8000-000000000005','Checker D')$q$,'Admins only');
+ update game.players set seen=clock_timestamp()-interval '2 days' where id='00000000-0000-4000-8000-000000000002';
+ perform pg_temp.want((select not (q->>'online')::boolean and (q->>'last')::numeric<extract(epoch from now()-interval '1 day')*1000 from jsonb_array_elements(public.game_leaderboard()) q where q->>'name'='Checker A'),'people who are away stay on the leaderboard');
+ perform pg_temp.want(public.game_leaderboard()::text not like '%example.test%','the leaderboard never shows an email');
+ perform pg_temp.act(4);
  perform pg_temp.fails($q$select public.game_admin_player('00000000-0000-4000-8000-000000000005','make admin')$q$,'Admins only');
  perform pg_temp.want(not (select bool_or((q->>'mismatch')::boolean) from jsonb_array_elements(public.game_admin('check')->'players') q),'every balance matches its history');
  update game.players set tokens=9999 where id='00000000-0000-4000-8000-000000000005';
@@ -220,5 +237,12 @@ begin
  insert into auth.users(id,email,email_confirmed_at) values('00000000-0000-4000-8000-000000000006','check6@example.test',now());
  perform pg_temp.act(6);
  perform pg_temp.want(public.game_join('Newcomer','{}')->>'status'='pending','approval mode holds new players');
+ perform pg_temp.act(3);
+ perform pg_temp.fails($q$select public.game_admin_erase('00000000-0000-4000-8000-000000000005','Wrong')$q$,'Type the name%');
+ perform public.game_admin_erase('00000000-0000-4000-8000-000000000005','Checker Dee');
+ perform pg_temp.want(not exists(select 1 from auth.users where id='00000000-0000-4000-8000-000000000005') and not exists(select 1 from game.players where name='Checker Dee')
+ and not exists(select 1 from game.admin_log where target='Checker Dee'),'the owner can erase a player for good');
+ perform pg_temp.act(5);
+ perform pg_temp.fails('select public.game_me()','Sign in first');
 end $test$;
 rollback;

@@ -10,6 +10,8 @@
 .table td { padding: 9px 8px; border-top: 1px solid rgb(255 255 255 / 10%); vertical-align: top; }
 .wide { min-width: 860px; }
 .table .num { text-align: right; }
+.table .name { overflow-wrap: anywhere; }
+.table .section { padding-top: 20px; font-size: 16px; font-weight: 600; color: inherit; }
 .mine td { background: rgb(232 179 74 / 16%); }
 .quiet { color: #a9b5ae; }
 .warn { color: #ffb4a0; }

@@ -3,6 +3,42 @@ import { useEffect, useState } from 'react'
 import { leaderboard, type Rank } from './client'
 import css from './panel.module.css'
 
+const ago = (ms?: number) => {
+  if (!ms) return ''
+  const min = Math.max(1, Math.round((Date.now() - ms) / 60000))
+  const [n, unit] = min < 60 ? [min, 'minute'] : min < 1440 ? [Math.round(min / 60), 'hour'] : [Math.round(min / 1440), 'day']
+  return `${n} ${unit}${n > 1 ? 's' : ''} ago`
+}
+const section = (title: string, rows: Rank[], none: string) => (
+  <tbody>
+    <tr>
+      <th colSpan={5} scope="rowgroup" className={css.section}>
+        {title} <span className={css.quiet}>{rows.length}</span>
+      </th>
+    </tr>
+    {!rows.length && (
+      <tr>
+        <td colSpan={5} className={css.quiet}>
+          {none}
+        </td>
+      </tr>
+    )}
+    {rows.map((r) => (
+      <tr key={r.rank} className={r.me ? css.mine : undefined}>
+        <td className={css.num}>{r.rank}</td>
+        <td className={css.name}>
+          {r.name}
+          {r.me && ' (you)'}
+          {!r.online && <div className={css.quiet}>{ago(r.last)}</div>}
+        </td>
+        <td className={css.num}>{r.level}</td>
+        <td className={css.num}>{r.points}</td>
+        <td className={css.num}>{r.tokens}</td>
+      </tr>
+    ))}
+  </tbody>
+)
+
 export default function Leaderboard({
   open,
   onClose,
@@ -55,20 +91,8 @@ export default function Leaderboard({
                 <th className={css.num}>Tokens</th>
               </tr>
             </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.rank} className={r.me ? css.mine : undefined}>
-                  <td className={css.num}>{r.rank}</td>
-                  <td>
-                    {r.name}
-                    {r.me && ' (you)'} {r.online && <span className={css.quiet}>playing now</span>}
-                  </td>
-                  <td className={css.num}>{r.level}</td>
-                  <td className={css.num}>{r.points}</td>
-                  <td className={css.num}>{r.tokens}</td>
-                </tr>
-              ))}
-            </tbody>
+            {section('On campus now', rows.filter((r) => r.online), 'Nobody is on campus right now.')}
+            {section('Visited before', rows.filter((r) => !r.online), 'Everyone who has joined is on campus.')}
           </table>
         )}
       </section>
