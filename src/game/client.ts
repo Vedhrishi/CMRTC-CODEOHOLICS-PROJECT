@@ -32,8 +32,10 @@ export type Me = {
   reason: string
   admin: boolean
   serverTime: number
-  /** The Google account's name, only before the player has joined. */
+  /** The name on the Google or LinkedIn account, only before the player has joined. */
   suggested?: string | null
+  /** 'needed' until LinkedIn is connected, where that is required. After that the LinkedIn name is the player's name. */
+  linkedin?: 'needed' | 'done' | null
 }
 export type Rank = {
   rank: number
@@ -73,6 +75,15 @@ export async function signIn(email: string) {
     options: { emailRedirectTo: location.origin + location.pathname },
   })
   if (error) throw error
+}
+/** Opens LinkedIn and comes back to this page with it added to the same account. */
+export async function connectLinkedIn() {
+  if (!cloud) throw Error('Player accounts are not set up yet')
+  const { error } = await cloud.auth.linkIdentity({
+    provider: 'linkedin_oidc',
+    options: { redirectTo: location.origin + location.pathname },
+  })
+  if (error) throw Error('Could not open LinkedIn. Please try again.')
 }
 export async function signOut() {
   await cloud?.auth.signOut()

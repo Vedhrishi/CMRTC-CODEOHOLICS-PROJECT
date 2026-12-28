@@ -7,6 +7,7 @@ import Hub from './Hub'
 import Leaderboard from './Leaderboard'
 import { chores, court, edge, foods, ground, library, gym, canteen, hostel, people, pitch, wings } from './plan'
 import SignIn from './SignIn'
+import LinkedIn from './LinkedIn'
 import { arrival, tidyAddress } from '../client'
 import type { Social } from './social'
 import css from './game.module.css'
@@ -49,6 +50,7 @@ export default function GameView({ social, onGame, ...opt }: Props) {
 function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Social }) {
   const ui = useSyncExternalStore(game.subscribe, () => game.ui, () => game.ui)
   const [signing, sign] = useState(false)
+  const [linking, link] = useState<{ playing: boolean }>()
   const [busy, wait] = useState(false)
   const [error, fail] = useState('')
   const close = useCallback(() => game.open(null), [game])
@@ -57,8 +59,10 @@ function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Soc
     wait(true)
     fail('')
     try {
-      game.begin(await opt.backend.me())
+      const me = await opt.backend.me()
       sign(false)
+      if (me.linkedin === 'needed') link({ playing: !!me.name })
+      else game.begin(me)
     } catch (e) {
       if ((e as Error).message === 'Sign in first') sign(true)
       else fail((e as Error).message)
@@ -93,6 +97,7 @@ function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Soc
           <small>A student project by the CodeOHolics Community</small>
         </div>
         {signing && <SignIn onDone={enter} />}
+        {linking && <LinkedIn {...linking} />}
       </div>
     )
   if (ui.phase === 'pick') return <Picker game={game} ui={ui} />
@@ -264,8 +269,8 @@ function Picker({ game, ui }: { game: Game; ui: Ui }) {
         ))}
       </div>
       <label>
-        {ui.practice ? 'Your name' : 'Your real name. Other players see it, and you can’t change it later.'}
-        <input value={name} onChange={(e) => set(e.target.value)} minLength={2} maxLength={60} pattern="[A-Za-z][A-Za-z .'’\-]+" title="English letters only, without numbers" required autoComplete="name" />
+        {ui.practice ? 'Your name' : ui.me?.linkedin === 'done' ? 'Your name, from LinkedIn' : 'Your real name. Other players see it, and you can’t change it later.'}
+        <input value={name} readOnly={ui.me?.linkedin === 'done'} onChange={(e) => set(e.target.value)} minLength={2} maxLength={60} pattern="[A-Za-z][A-Za-z .'’\-]+" title="English letters only, without numbers" required autoComplete="name" />
       </label>
       <button className={css.main} disabled={busy}>{busy ? 'Walking in…' : 'Walk in'}</button>
       {error && <p className={css.warn}>{error}</p>}

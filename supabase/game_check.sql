@@ -191,6 +191,8 @@ begin
  perform pg_temp.fails(format('select public.game_leave_mark(%L,''#ffaa00'')',repeat('a',61)),'Write 1 to 60%');
  perform pg_temp.fails($q$select public.game_leave_mark('hi','red')$q$,'Choose a colour');
  perform pg_temp.fails($q$select public.game_leave_mark('F u c k','#ffaa00')$q$,'Keep it kind%');
+ perform pg_temp.fails($q$select public.game_leave_mark('chutiya gandu','#ffaa00')$q$,'Keep it kind%');
+ perform pg_temp.fails(format('select public.game_leave_mark(%L,''#ffaa00'')',chr(12644)||chr(10240)),'Write %');
  perform pg_temp.fails($q$select public.game_admin_mark(0,false)$q$,'Admins only');
  perform pg_temp.want((public.game_leave_mark('Hello','#112233')->>'slot')::int=1 and jsonb_array_length(public.game_marks())=2,'each player gets the next place');
  insert into game.admins values('00000000-0000-4000-8000-000000000004');perform pg_temp.act(4);
