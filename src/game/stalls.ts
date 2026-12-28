@@ -33,7 +33,7 @@ const INK = ['#8f1f28', '#1f4f96', '#1c6b45', '#9a6716', '#1d5f7d', '#7d3b25', '
 const CELL = { w: 512, h: 320, cols: 2 }
 
 /** Shrinks and wraps text to fit a box. */
-function fit(c: CanvasRenderingContext2D, text: string, x: number, y: number, w: number, h: number, size: number, weight = 700) {
+export function fit(c: CanvasRenderingContext2D, text: string, x: number, y: number, w: number, h: number, size: number, weight = 700) {
   for (; size > 12; size -= 2) {
     c.font = `${weight} ${size}px Barlow, Arial, sans-serif`
     const rows: string[] = []

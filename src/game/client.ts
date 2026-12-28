@@ -56,6 +56,9 @@ export type Drawing = { id: string; wall: Wall; art: Art; by: string; mine: bool
 /** A player's place on the remembrance board. Hidden marks reach only their player and admins. */
 export type Mark = { slot: number; name: string; text: string; color: string; model: Character['model']; mine: boolean; hidden: boolean }
 
+/** The members room. Everyone may read the names; only approved members may take a free seat. */
+export type Seats = { member: boolean; seats: { seat: number; name: string; mine: boolean }[] }
+
 /** False until the Supabase settings are filled in. Use the practice version then. */
 export const configured = !!cloud
 export const signedOut = 'Sign in first'
@@ -110,3 +113,6 @@ export const marks = () => call<Mark[]>('marks')
 export const leaveMark = (m: { text: string; color: string }) => call<Mark>('leave_mark', m)
 /** Admins only. keep false takes a mark down, true puts it back. */
 export const adminMark = (slot: number, keep: boolean) => call<null>('admin_mark', { slot, keep })
+export const seats = () => call<Seats>('seats')
+/** Writes the player's own name on a seat from 0 to 39, for good. */
+export const takeSeat = (seat: number) => call<Seats>('take_seat', { seat })

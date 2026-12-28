@@ -1,4 +1,4 @@
-import type { Activity, Art, Character, Chore, Drawing, Food, Mark, Me, Rank, Wall } from './client'
+import type { Activity, Art, Character, Chore, Drawing, Food, Mark, Me, Rank, Seats, Wall } from './client'
 import { chores, foods, levelFor, placeAt } from './plan'
 
 /** The calls the game makes for saved data. client.ts and the practice version both fit it. */
@@ -17,12 +17,14 @@ export type Backend = {
   marks(): Promise<Mark[]>
   leaveMark(m: { text: string; color: string }): Promise<Mark>
   adminMark(slot: number, keep: boolean): Promise<null>
+  seats(): Promise<Seats>
+  takeSeat(seat: number): Promise<Seats>
 }
 
 const KEY = 'cmrtc-campus-practice'
 const WEEK = 7 * 864e5
 export type Player = Me
-type Save = Player & { beatAt: number; day: string; art: Drawing[]; mark?: Mark }
+type Save = Player & { beatAt: number; day: string; art: Drawing[]; mark?: Mark; seat?: number }
 
 /** Browser-only version for trying the game without accounts. Nothing here is protected or shared. */
 export function practice(): Backend {
@@ -50,6 +52,8 @@ export function practice(): Backend {
     try { localStorage.setItem(KEY, JSON.stringify(s)) } catch { /* as above */ }
     return { ...s, stats: { ...s.stats }, choresToday: { ...s.choresToday } }
   }
+  // Everyone is a member here, to try the room
+  const taken = (): Seats => ({ member: true, seats: s.seat === undefined ? [] : [{ seat: s.seat, name: s.name ?? 'You', mine: true }] })
   return {
     me: async () => out(),
     join: async (name, character) => { s.name = name.slice(0, 24); s.character = character; return out() },
@@ -102,6 +106,13 @@ export function practice(): Backend {
       return s.mark
     },
     adminMark: async () => null,
+    seats: async () => taken(),
+    takeSeat: async (seat) => {
+      if (s.seat !== undefined) throw Error('Your name is already on a seat. It stays for good.')
+      s.seat = seat
+      out()
+      return taken()
+    },
   }
 }
 export const choreName = (id: string) => chores.find((c) => c.id === id)?.name ?? id
