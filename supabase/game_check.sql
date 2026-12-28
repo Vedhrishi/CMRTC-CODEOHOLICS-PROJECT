@@ -240,9 +240,10 @@ begin
  perform pg_temp.want(public.game_join('Newcomer','{}')->>'status'='pending','approval mode holds new players');
  perform pg_temp.act(3);
  perform pg_temp.fails($q$select public.game_admin_erase('00000000-0000-4000-8000-000000000005','Wrong')$q$,'Type the name%');
+ insert into game.admin_log(admin,action,target) values(auth.uid(),'ban','Checker Dee Kumar'),(auth.uid(),'new event','Checker Dee');
  perform public.game_admin_erase('00000000-0000-4000-8000-000000000005','Checker Dee');
  perform pg_temp.want(not exists(select 1 from auth.users where id='00000000-0000-4000-8000-000000000005') and not exists(select 1 from game.players where name='Checker Dee')
- and not exists(select 1 from game.admin_log where target||reason ~ 'Checker D'),'the owner can erase a player for good');
+ and (select array_agg(l.action||' '||l.target order by l.id) from game.admin_log l where l.target||l.reason ~ 'Checker D')=array['ban Checker Dee Kumar','new event Checker Dee'],'the owner can erase a player for good, and only their rows');
  perform pg_temp.act(5);
  perform pg_temp.fails('select public.game_me()','Sign in first');
 end $test$;

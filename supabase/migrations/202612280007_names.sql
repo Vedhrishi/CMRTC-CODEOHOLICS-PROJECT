@@ -13,17 +13,17 @@ begin
  -- Spelled out with gaps, like "F.u.c.k", counts as one word. name_key turns i into l, so those are spelled that way.
  if not exists(select 1 from unnest(words) w where length(w)>2) then words:=words||all_one;end if;
  if key ~ '^(the)?(admln|admlnlstrator|moderator|offlclal|cmrtc)$' or exists(select 1 from unnest(words) w where game.name_key(w) in('admln','admlnlstrator','moderator','offlclal'))
- or words && array['owner','staff','system','mod','cmrtc','principal','director','dean'] then raise exception 'That name is reserved';end if;
+ or words && array['owner','staff','system','mod','cmrtc','principal','director'] then raise exception 'That name is reserved';end if;
  if exists(select 1 from unnest(words) w where w ~ '(fuck|asshole|dickhead|shithead|cunt|pornstar|madar?chod|behen?chod|bhenchod)' or w ~ '^(chuti?ya|bhosdi|gaa?ndu?$|sexy|sexiest|bitch(es|y)?$|motherf)')
- or words && array['sex','porn','cock','penis','boobs','ass','shit','slut','whore','rape','hitler','pussy','bastard','randi','lavda','lauda','lawda','modda','dengey','lanja','puku','kutta','kamina','harami','bsdk',
+ or words && array['sex','porn','cock','penis','boobs','ass','shit','slut','whore','hitler','pussy','bastard','randi','lavda','lauda','lawda','modda','dengey','lanja','puku','kutta','kamina','harami','bsdk',
  'test','testing','tester','user','username','player','anonymous','anon','unknown','nobody','noname','name','myname','fake','xyz','abc','abcd','asdf','qwerty','qwe','hacker','gamer','progamer','noob','bot','batman','superman','spiderman','spider','ironman','naruto',
- 'someone','student','hello','null','undefined','lol','lmao','idiot','stupid','loser','blah','boss'] then raise exception 'Use your real name';end if;
+ 'someone','student','hello','null','undefined','lol','lmao','idiot','stupid','loser','blah'] then raise exception 'Use your real name';end if;
  return label;
 end $$;
 -- Names that could be real or made up. These players wait for an admin instead of being refused.
 create function game.doubtful(name text) returns boolean language sql immutable set search_path='' as $$
  select exists(select 1 from regexp_split_to_table(lower(doubtful.name),'[^a-z]+') w where w ~ '(.)\1\1' or (length(w)>=4 and w !~ '[aeiouy]') or w ~ '(asdf|qwer|zxcv|hjkl)'
- or w in('king','queen','god','lund','dick','guest','joker','killer','bat','jkl','asd','rty','chutia')) $$;
+ or w in('king','queen','god','lund','dick','guest','joker','killer','bat','jkl','asd','rty','chutia','rape','boss','dean')) $$;
 -- Every name a player has had, so erasing them also clears it from the admin history.
 create table game.names(player uuid not null references game.players on delete cascade,name text not null,primary key(player,name));
 create function game.keep_name() returns trigger language plpgsql set search_path='' as $$
@@ -102,17 +102,18 @@ exception when unique_violation then raise exception 'Someone already has that n
 end $$;
 -- For a player who asks for their data to be removed. It deletes the account and everything saved under it.
 create function public.game_admin_erase(player uuid,name text) returns void language plpgsql security definer set search_path='' as $$
-declare who uuid:=game.admin(true); old text; standing text; was text;
+declare who uuid:=game.admin(true); old text; standing text; old_names text[];
+ about text[]:=array['allow','kick','ban','make admin','remove admin','rename','let post','stop posting','close reports','take off event','let back on event'];
 begin
  select p.name,p.status into old,standing from game.players p where p.id=game_admin_erase.player for update;
  if old is null then raise exception 'Player not found';end if;
  if game_admin_erase.name is distinct from old then raise exception 'Type the name exactly to erase this player';end if;
  if exists(select 1 from game.admins a where a.id=game_admin_erase.player) then raise exception 'Remove their admin role first';end if;
  if standing='banned' then insert into game.barred values(game.email_key(game_admin_erase.player)) on conflict do nothing;end if;
- for was in select '(^|[^A-Za-z])'||replace(n.name,'.','\.')||'($|[^A-Za-z])' from game.names n where n.player=game_admin_erase.player loop
- update game.admin_log l set target=regexp_replace(l.target,was,'\1a former player\2','g'),reason=regexp_replace(l.reason,was,'\1a former player\2','g') where l.target ~ was or l.reason ~ was;
- delete from game.post_log l where l.target ~ was or l.reason ~ was;
- end loop;
+ -- Only rows about this player: other rows can hold the same word, like "ban Anil Kumar" or an event called "Dance".
+ old_names:=array(select n.name from game.names n where n.player=game_admin_erase.player);
+ update game.admin_log l set target='a former player',reason='' where l.target=any(old_names) and l.action=any(about);
+ delete from game.post_log l where l.target=any(old_names) and l.action=any(about);
  delete from auth.users u where u.id=game_admin_erase.player;
  insert into game.admin_log(admin,action,target) values(who,'erase','a former player');
 end $$;
