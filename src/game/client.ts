@@ -36,6 +36,8 @@ export type Me = {
   suggested?: string | null
 }
 export type Rank = {
+  /** Missing in the practice version. */
+  id?: string
   rank: number
   name: string
   level: number

@@ -143,3 +143,11 @@
 }
 @media (pointer: coarse) and (orientation: landscape) and (max-width: 740px) { .chat p:nth-last-of-type(n + 3) { display: none; } }
 .ends { display: flex; gap: 10px; }
+.root .corner button { min-height: 0; padding: 0; border: 0; background: none; text-decoration: underline; text-underline-offset: 3px; text-shadow: inherit; pointer-events: auto; }
+.menu a, .moves a { color: inherit; font-weight: 500; text-decoration: none; }
+.menu a { min-height: 32px; display: flex; align-items: center; }
+.menu a:hover { text-decoration: underline; }
+.moves a { min-height: 44px; box-sizing: border-box; padding: 6px 16px; border: 1px solid rgb(255 255 255 / 28%); border-radius: 6px; display: flex; align-items: center; font-weight: 600; }
+@media (pointer: coarse) { .root .corner button { min-height: 32px; margin: -7px 0; } }
+/* app/style.css gives every nav button a fixed size, which pushed "Menu" out of its box */
+@media (pointer: coarse) { .root .menu button { display: block; width: auto; height: auto; } }

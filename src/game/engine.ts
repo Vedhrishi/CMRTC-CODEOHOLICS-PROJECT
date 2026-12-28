@@ -43,7 +43,7 @@ export type Ui = {
   prompt: { key: string; text: string; hold: number } | null; near: string
   toast: string; sport: SportHud | null; job: { name: string; done: number; total: number } | null
   panel: Panel; paint: { wall: string; name: string; color: string; size: number; strokes: number } | null
-  players: number; fps: number; scale: number; locked: boolean; model: string; chat: { from: string; text: string }[]; practice: boolean; sound: boolean; looked: boolean; unread: number; live: { title: string; place: string } | null
+  players: number; fps: number; scale: number; locked: boolean; model: string; chat: { from: string; text: string }[]; practice: boolean; sound: boolean; looked: boolean; unread: number; asks: number; live: { title: string; place: string } | null
 }
 export type Options = {
   signOut?: () => Promise<void>
@@ -69,7 +69,7 @@ const QUALITY = [
 ]
 
 export class Game {
-  ui: Ui = { phase: 'loading', progress: 0, me: null, place: 'Campus', clock: '', night: false, prompt: null, near: '', toast: '', sport: null, job: null, panel: null, paint: null, players: 1, fps: 60, scale: 1, locked: false, model: 'arjun', chat: [], practice: false, sound: true, looked: false, unread: 0, live: null }
+  ui: Ui = { phase: 'loading', progress: 0, me: null, place: 'Campus', clock: '', night: false, prompt: null, near: '', toast: '', sport: null, job: null, panel: null, paint: null, players: 1, fps: 60, scale: 1, locked: false, model: 'arjun', chat: [], practice: false, sound: true, looked: false, unread: 0, asks: 0, live: null }
   pos = new THREE.Vector3(0, 0, -4)
   yaw = Math.PI
   hourOverride?: number
@@ -303,6 +303,7 @@ export class Game {
     this.notices([])
   }
   private newsAt = 0
+  private requests?: number
   private blocked = new Set<string>()
   /** Fills the notice boards and marks events happening now in the game. */
   async readNews() {
@@ -313,7 +314,10 @@ export class Game {
       this.blocked = new Set(n.blocked)
       this.notices(n.board.map((b) => ({ title: b.title, by: b.by, when: b.kind === 'event' ? when(b.starts) : undefined })))
       this.venues = n.live.filter((l) => l.setting !== 'college' && Number.isFinite(l.x) && Number.isFinite(l.z)).map((l) => ({ x: l.x!, z: l.z!, title: l.title, place: places.find((p) => p.id === l.place)?.name ?? 'the gate' }))
-      this.set({ unread: n.unread + n.requests, live: this.venues[0] ?? null })
+      // Said once for each new request, and not for those that were waiting before the player came in
+      if (this.requests !== undefined && n.requests > this.requests && this.ui.panel !== 'people') this.say('Someone wants to be your friend. Look under People', 5000)
+      this.requests = n.requests
+      this.set({ unread: n.unread, asks: n.requests, live: this.venues[0] ?? null })
       this.flags.clear()
       for (const v of this.venues) {
         const g = new THREE.Group(), pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 5, 10), new THREE.MeshStandardMaterial({ color: 0xd0d4d8, metalness: 0.7, roughness: 0.4 })), cloth = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 2.6), new THREE.MeshStandardMaterial({ color: 0xffffff, side: THREE.DoubleSide, roughness: 0.9, map: canvasTexture(300, 520, (c, w, h) => { c.fillStyle = '#8f1f28'; c.fillRect(0, 0, w, h); c.fillStyle = '#f4c343'; c.fillRect(0, 0, w, 14); c.fillRect(0, h - 14, w, 14); c.save(); c.translate(w / 2, h / 2); c.rotate(-Math.PI / 2); c.textAlign = 'center'; c.fillStyle = '#fff'; c.font = '700 76px Barlow, Arial, sans-serif'; c.fillText('HAPPENING', 0, -20, h - 50); c.fillText('NOW', 0, 66, h - 50); c.restore() }) }))
@@ -565,6 +569,7 @@ export class Game {
     if (k === 'Tab') return this.open(this.ui.panel === 'board' ? null : 'board')
     if (k === 'KeyJ') return this.open(this.ui.panel === 'jobs' ? null : 'jobs')
     if (k === 'KeyN') return this.open(this.ui.panel === 'news' ? null : 'news')
+    if (k === 'KeyP') return this.showPeople()
     if (k === 'KeyT' || k === 'Enter') return this.open('chat')
     if (k === 'KeyH') return this.open(this.ui.panel === 'help' ? null : 'help')
     if (k === 'Escape') { if (this.ui.paint) this.endPaint(); else if (this.ui.panel) this.open(null); return }
@@ -701,6 +706,8 @@ export class Game {
     this.emote = { anim: id, until: performance.now() + m.ms }
   }
   visit(club: string) { this.club = club; this.open('club') }
+  /** Opens the list of people, or one player's profile. */
+  showPeople(id = '') { this.met = id; this.open('people') }
   open(panel: Panel) { if (!panel && (this.ui.panel === 'news' || this.ui.panel === 'people')) this.newsAt = 0; if (panel) document.exitPointerLock?.(); this.keys.clear(); this.set({ panel }) }
   /** The left mouse button, or Space, for whatever the player is doing. */
   private action(down: boolean) {
