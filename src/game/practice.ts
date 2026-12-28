@@ -12,6 +12,7 @@ export type Backend = {
   completeChore(id: Chore): Promise<Me>
   buyFood(id: Food): Promise<Me>
   leaderboard(): Promise<Rank[]>
+  scoreGoal(): Promise<Me>
   graffiti(wall: Wall, since?: number): Promise<Drawing[]>
   paint(wall: Wall, art: Art): Promise<{ id: string }>
   reportGraffiti(id: string, reason: string): Promise<null>
@@ -28,10 +29,12 @@ export type Backend = {
   saveCycle(design: CycleDesign): Promise<Cycle[]>
 }
 
+import { GOAL } from './tips'
+
 const KEY = 'cmrtc-campus-practice'
 const WEEK = 7 * 864e5
 export type Player = Me
-type Save = Player & { beatAt: number; day: string; art: Drawing[]; mark?: Mark; map?: Saved; seat?: number; cycle?: CycleDesign }
+type Save = Player & { beatAt: number; day: string; art: Drawing[]; mark?: Mark; map?: Saved; seat?: number; cycle?: CycleDesign; goals?: number; goalAt?: number }
 
 /** Browser-only version for trying the game without accounts. Nothing here is protected or shared. */
 export function practice(): Backend {
@@ -53,7 +56,7 @@ export function practice(): Backend {
   }
   const out = (): Me => {
     const day = new Date().toDateString()
-    if (s.day !== day) { s.day = day; s.choresToday = {} }
+    if (s.day !== day) { s.day = day; s.choresToday = {}; s.goals = 0 }
     deal()
     s.level = levelFor(s.xp); s.serverTime = Date.now()
     try { localStorage.setItem(KEY, JSON.stringify(s)) } catch { /* as above */ }
@@ -92,6 +95,14 @@ export function practice(): Backend {
       const f = foods.find((q) => q.id === id)!
       if (s.tokens < f.price) throw Error(`You need ${f.price} tokens for ${f.name.toLowerCase()}`)
       s.tokens -= f.price; s.energy = Math.min(100, s.energy + f.energy); s.tired = !!s.tired && s.energy < 20
+      return out()
+    },
+    scoreGoal: async () => {
+      out()
+      if (s.tired) throw Error('You are too tired to earn. Eat something at the canteen')
+      if (Date.now() - (s.goalAt ?? 0) < GOAL.wait * 1000) throw Error(`Goal rewards are at least ${GOAL.wait} seconds apart`)
+      if ((s.goals ?? 0) >= GOAL.perDay) throw Error(`You have had all ${GOAL.perDay} goal rewards for today`)
+      s.goals = (s.goals ?? 0) + 1; s.goalAt = Date.now(); s.tokens += GOAL.tokens; s.points += GOAL.points
       return out()
     },
     leaderboard: async () => [{ rank: 1, name: s.name ?? 'You', level: levelFor(s.xp), points: Math.floor(s.points), tokens: Math.floor(s.tokens), online: true, me: true }],

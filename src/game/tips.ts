@@ -14,6 +14,8 @@ export const pay: Record<Activity | 'campus', { xp: number; tokens: number; ener
   study: { xp: 5, tokens: 0, energy: 1 },
   class: { xp: 5, tokens: 0, energy: 1 },
 }
+/** A football goal, on top of the minutes. As in public.game_goal in the database. */
+export const GOAL = { tokens: 10, points: 3, perDay: 15, wait: 10 }
 /** Doing the same thing beside another player pays this many times the XP. */
 export const TOGETHER = 1.5
 /** A worn-out player earns nothing from sport or the gym until their energy is back here. */

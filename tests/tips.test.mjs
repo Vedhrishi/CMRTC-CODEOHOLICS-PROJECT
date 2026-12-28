@@ -33,3 +33,10 @@ test('tips follow what a new player does, once each', () => {
   assert.equal(next({ ...worked, level: 3, xp: 210, tokens: 10 }), 'gym')
   assert.equal(tipFor(me({ level: 18, xp: 15000, energy: 80 }), new Set()), undefined)
 })
+
+test('a football goal pays what the database pays', async () => {
+  const { GOAL } = await import('../src/game/tips.ts')
+  assert.match(sql, new RegExp(`game\\.pay\\(p\\.id,'goal','football',1,${GOAL.tokens},${GOAL.points},0\\)`))
+  assert.match(sql, new RegExp(`interval '${GOAL.wait} seconds' then raise exception 'Goal rewards`))
+  assert.match(sql, new RegExp(`kind='goal' and ref='football'\\)>=${GOAL.perDay} then`))
+})

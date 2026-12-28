@@ -26,6 +26,7 @@ import { Nights, sinceMidnight } from './nights'
 import { ShotGuide } from './shotGuide'
 import { SportNet } from './sportNet'
 import { clockText, DayNight, hourAt } from './sky'
+import { GOAL } from './tips'
 import { HOME, stalls } from './stalls'
 import { Badminton, Basketball, Cricket, Football, shuttleCourt, type BallMsg, type SportHud } from './sports'
 import { Walls } from './walls'
@@ -1203,6 +1204,14 @@ export class Game {
     } catch (e) { this.say(`${(e as Error).message.replace(/\.$/, '')}. Press E to try again, or Q to drop the chore`, 6000) }
     j.busy = false
   }
+  /** The ball is this browser's, so the server only limits how often and how much a goal pays. */
+  private async rewardGoal() {
+    try {
+      await this.pulse()
+      this.take(await this.sure(() => this.opt.backend.scoreGoal()))
+      this.say(`Goal! ${GOAL.tokens} tokens and ${GOAL.points} points`)
+    } catch (e) { this.say((e as Error).message) }
+  }
   async buy(id: Food) {
     try {
       await this.pulse()
@@ -1577,7 +1586,7 @@ export class Game {
     const football = playing && A === 'football', soloFootball = football && !this.human('football').length
     const goalsBefore = this.foot.goals
     this.pass(this.foot.update(dt, this.pos, this.vel, this.look.yaw, football, soloFootball))
-    if (this.foot.goals > goalsBefore) this.sound.good()
+    if (this.foot.goals > goalsBefore) { this.sound.good(); void this.rewardGoal() }
     if (soloFootball) [this.bowler, this.rival].forEach((person, i) => {
       if (!person) return
       const keeper = this.foot.keepers[i], ball = this.foot.ball
@@ -1795,7 +1804,7 @@ export class Game {
     if (this.activity === 'football') {
       const f = this.foot
       return { title: 'Football', score: `${f.goals} ${f.goals === 1 ? 'goal' : 'goals'}`, note: f.note,
-        help: 'Run with the ball. Aim with the camera. Tap to pass or hold to shoot. Look up to chip. Q to stop.',
+        help: 'Run with the ball. Aim with the camera. Tap to pass or hold to shoot. Look up to chip. Q to stop. ' + `A goal pays ${GOAL.tokens} tokens and ${GOAL.points} points, ${GOAL.perDay} a day.`,
         meter: f.charging ? { value: f.charge, from: 0.45, to: 0.78, label: 'Power' } : undefined }
     }
     if (this.activity === 'badminton') { const s = this.shuttle; return { title: 'Badminton', score: `${s.me} : ${s.them}`, note: s.note, help: 'Move under the shuttle and click. A or D to aim, W deep, S short. Q to stop' } }

@@ -119,6 +119,8 @@ export const beat = (b: { x: number; z: number; activity: Activity | null; input
 export const startChore = (id: Chore) => call<Me>('chore_start', { chore: id })
 export const completeChore = (id: Chore) => call<Me>('chore', { chore: id })
 export const buyFood = (id: Food) => call<Me>('buy', { food: id })
+/** Pays for a football goal, within the server's daily limit. */
+export const scoreGoal = () => call<Me>('goal')
 export const leaderboard = () => call<Rank[]>('leaderboard')
 /** Drawings on one wall. Pass since (a serverTime) to get only newer ones. */
 export const graffiti = (wall: Wall, since = 0) => call<Drawing[]>('graffiti', { wall, since })
