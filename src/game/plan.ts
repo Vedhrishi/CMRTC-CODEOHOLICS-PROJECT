@@ -140,3 +140,5 @@ export function liftAt(id: string) {
 }
 /** Penalty practice at the north-west goal, shooting north. */
 export const goal = { x: -44, z: -24, w: 3.2, h: 2.1, spot: -34 }
+/** A leaking tap on the wall beside the shut store-room door in Block C. ry faces the player. Keep it off maps, signs and help: players find it themselves. */
+export const tap: { x: number; y?: number; z: number; ry: number } = { x: 26.4, z: -133.64, ry: 0 }
