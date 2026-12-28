@@ -13,9 +13,9 @@
 .root form, .root label, .root section { margin: 0; border: 0; box-shadow: none; color: inherit; }
 .title { position: absolute; inset: 0; display: flex; align-items: end; padding: 0 clamp(20px, 6vw, 96px) clamp(28px, 9vh, 96px); background: linear-gradient(75deg, rgb(12 18 16 / 78%), rgb(12 18 16 / 20%) 55%, transparent); }
 .title > div:first-child { max-width: 560px; display: grid; gap: 18px; justify-items: start; }
-.title h1 { font-size: clamp(46px, 8vw, 92px); line-height: .92; font-weight: 700; letter-spacing: -.015em; }
-.title p { font-size: 20px; max-width: 40ch; }
-.title .main { min-height: 52px; padding: 8px 32px; font-size: 20px; }
+.title > div:first-child h1 { font-size: clamp(46px, 8vw, 92px); line-height: .92; font-weight: 700; letter-spacing: -.015em; }
+.title > div:first-child p { font-size: 20px; max-width: 40ch; }
+.title > div:first-child .main { min-height: 52px; padding: 8px 32px; font-size: 20px; }
 .title small { color: #d5dad4; font-size: 14px; }
 .load { width: 280px; max-width: 70vw; height: 6px; border-radius: 3px; background: rgb(255 255 255 / 25%); overflow: hidden; }
 .load i { display: block; height: 100%; background: #e8b34a; transition: width .3s; }

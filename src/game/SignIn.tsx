@@ -5,6 +5,8 @@ import { signIn } from './client'
 import css from './panel.module.css'
 
 const google = process.env.NEXT_PUBLIC_GOOGLE_SIGN_IN === 'yes'
+// Supabase's own mailer only reaches the project's team, so links need a mail service first
+const links = !google || process.env.NEXT_PUBLIC_EMAIL_LINKS === 'yes'
 
 export default function SignIn({ onDone }: { onDone: () => void }) {
   const [email, set] = useState(''),
@@ -60,25 +62,29 @@ export default function SignIn({ onDone }: { onDone: () => void }) {
                 </button>
               </p>
             )}
-            <label>
-              Email
-              <input
-                className={css.field}
-                type="email"
-                required
-                autoComplete="email"
-                value={email}
-                onChange={(e) => set(e.target.value)}
-              />
-            </label>
-            <button className={google ? undefined : css.main} disabled={busy}>
-              {busy ? 'Sending…' : 'Email me a sign-in link'}
-            </button>
+            {links && (
+              <>
+                <label>
+                  Email
+                  <input
+                    className={css.field}
+                    type="email"
+                    required
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => set(e.target.value)}
+                  />
+                </label>
+                <button className={google ? undefined : css.main} disabled={busy}>
+                  {busy ? 'Sending…' : 'Email me a sign-in link'}
+                </button>
+              </>
+            )}
           </>
         )}
         <p className={css.quiet}>
-          We save your email, name, progress and what you post here. Other players see your name, never your email. Only an
-          admin can remove an account.{' '}
+          We save your email, name, progress and what you post here. Other players see your name, never your email. Only
+          an admin can remove an account.{' '}
           <a href="/privacy" target="_blank" style={{ color: 'inherit' }}>
             Privacy
           </a>

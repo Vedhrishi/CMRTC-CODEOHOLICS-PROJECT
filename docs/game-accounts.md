@@ -26,6 +26,7 @@ The sections below also cover setting it all up again from nothing.
 3. In **Authentication > URL Configuration**, set the site URL and add `https://your-site/**` as a redirect URL.
 4. Set up at least one way to sign in:
    - **Google:** switch on the Google provider, then set `NEXT_PUBLIC_GOOGLE_SIGN_IN=yes`.
+     The email link stays hidden then. Supabase's own mailer only reaches the project's team, so add a mail service (SMTP) in Supabase before setting `NEXT_PUBLIC_EMAIL_LINKS=yes`.
    - **Email link, for any address:** add an SMTP sender under **Authentication > Emails**. Without one, Supabase only emails members of the project's own team, 2 an hour.
 5. Copy the project URL and the anon (publishable) key into `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` for the website. Both are public values.
 
