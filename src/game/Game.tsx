@@ -9,6 +9,7 @@ import { chores, court, edge, foods, ground, library, gym, canteen, hostel, peop
 import SignIn from './SignIn'
 import { arrival, tidyAddress } from '../client'
 import type { Social } from './social'
+import { MicButton, VoicePanel } from './VoicePanel'
 import css from './game.module.css'
 
 type Props = Options & { social?: Social; onGame?: (g: Game) => void }
@@ -115,6 +116,7 @@ function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Soc
     { panel: 'news' as const, key: 'N', name: 'Events', count: ui.unread },
     { panel: 'board' as const, key: 'Tab', name: 'Leaderboard', count: 0 },
     ...(ui.practice ? [] : [{ panel: 'chat' as const, key: 'T', name: 'Chat', count: 0 }]),
+    ...(game.voice?.ui.ready ? [{ panel: 'voice' as const, key: 'K', name: 'Voice', count: 0 }] : []),
     { panel: 'help' as const, key: 'H', name: 'Help', count: 0 },
   ]
   return (
@@ -176,6 +178,12 @@ function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Soc
           <div className={css.moves}>{links.map((l) => <button key={l.panel} onClick={() => game.open(l.panel)}>{l.name}{l.count > 0 && <span className={css.badge}>{l.count}</span>}</button>)}</div>
         </Panel>
       )}
+      {game.voice && !ui.paint && <MicButton game={game} voice={game.voice} />}
+      {ui.panel === 'voice' && (
+        <Panel title="Voice" close={close}>
+          {game.voice ? <VoicePanel game={game} voice={game.voice} /> : <p>Voice works on the live campus.</p>}
+        </Panel>
+      )}
       {ui.panel === 'lift' && (
         <Panel title="Choose a floor" close={close}>
           <div className={css.floors}>{[4, 3, 2, 1, 0].map((f) => <button key={f} disabled={f === game.level()} onClick={() => game.goTo(f)}><b>{f || 'G'}</b> {f ? `Floor ${f}` : 'Ground floor'}{f === game.level() ? ', you are here' : ''}</button>)}</div>
@@ -211,7 +219,7 @@ function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Soc
       {ui.panel === 'help' && (
         <Panel title="How to play" close={close}>
           <ul className={css.keys}>
-            {(touch ? [['Left circle', 'Move, push further to run'], ['Drag', 'Look around'], ['Use', 'Start what is beside you'], ['Greet', 'Greet someone beside you'], ['Emote', 'Wave, clap, dance'], ['Stop', 'End a sport or stand up']] : [['W A S D', 'Move'], ['Shift', 'Sprint'], ['C', 'Walk slowly'], ['Space', 'Jump'], ['Mouse', 'Look, click to play a shot'], ['E', 'Use or start'], ['Q', 'Stop or stand up'], ['F', 'Greet someone beside you'], ['B', 'Emotes, or press 1 to 6'], ['J', 'Chores'], ['Tab', 'Leaderboard'], ['N', 'Events and notices'], ['M', 'Sound'], ...(ui.practice ? [] : [['T', 'Chat']]), ['H', 'This help']]).map(([k, t]) => <li key={k}><kbd>{k}</kbd> {t}</li>)}
+            {(touch ? [['Left circle', 'Move, push further to run'], ['Drag', 'Look around'], ['Use', 'Start what is beside you'], ['Greet', 'Greet someone beside you'], ['Emote', 'Wave, clap, dance'], ['Stop', 'End a sport or stand up']] : [['W A S D', 'Move'], ['Shift', 'Sprint'], ['C', 'Walk slowly'], ['Space', 'Jump'], ['Mouse', 'Look, click to play a shot'], ['E', 'Use or start'], ['Q', 'Stop or stand up'], ['F', 'Greet someone beside you'], ['B', 'Emotes, or press 1 to 6'], ['J', 'Chores'], ['Tab', 'Leaderboard'], ['N', 'Events and notices'], ['M', 'Sound'], ...(ui.practice ? [] : [['T', 'Chat'], ['V', 'Mic on or off'], ['K', 'Voice, teams and muting']]), ['H', 'This help']]).map(([k, t]) => <li key={k}><kbd>{k}</kbd> {t}</li>)}
           </ul>
           <p>Time on campus earns points. Cricket, football, basketball and badminton pay 5 tokens a minute, which buy food in the canteen. Food restores energy.</p>
           <p>The gym opens at level 2 and the library at level 3. Blocks A, B and C have club stalls in their courtyards, and stairs and a lift to the upper floors. A campus day lasts 15 minutes.</p>
