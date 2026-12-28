@@ -46,8 +46,26 @@ begin
  perform pg_temp.want(public.game_me()->>'name'='Asha Rao 2','connecting another LinkedIn changes nothing');
  perform pg_temp.connect(4,'Different Person','li1');
  perform pg_temp.fails('select public.game_me()','That LinkedIn account already belongs%');
- perform pg_temp.connect(5,'ఆశ');
- perform pg_temp.fails('select public.game_me()','Use your real name in English%');
+ delete from auth.identities where user_id=auth.uid();
+ -- Names LinkedIn allows
+ for v in select to_jsonb(x) from (values('Asha Rao - Student','Asha Rao'),('Zoë Rao','Zoe Rao'),('José García','Jose Garcia'),('Asha (She/Her) Rao (MBA)','Asha Rao'),('Łukasz | Engineer','Lukasz'),('Dr. K. Sai Teja','Dr. K. Sai Teja'),('D’Souza','D''Souza'),('రవి తేజ',null),('A',null),('Principal',null)) x(given,want) loop
+ perform pg_temp.want(game.plain_name(v->>'given') is not distinct from v->>'want',(v->>'given')||' becomes '||coalesce(v->>'want','nothing'));end loop;
+ perform pg_temp.connect(5,'రవి తేజ');
+ perform pg_temp.want(public.game_me()->>'linkedin'='unnamed','a name in another script does not lock anyone out');
+ perform pg_temp.want(public.game_join('Ravi Teja','{}')->>'status'='pending','they type a name and an admin checks it');
+ insert into auth.identities(user_id,provider,provider_id,identity_data) values(pg_temp.act(6),'google','g6','{"full_name":"Sita Devi"}');
+ perform pg_temp.connect(6,'సీత');
+ perform pg_temp.want(public.game_join('Typed Name','{}')->>'name'='Sita Devi','the Google name comes next');
+ -- Players who have not connected yet
+ perform pg_temp.act(2);
+ perform pg_temp.want(public.game_me()->>'status'='pending' and public.game_me()->>'linkedin'='needed','the live rooms refuse someone who still has to connect');
+ perform pg_temp.connect(2,'King');
+ perform pg_temp.want(public.game_me()->>'name'='Bhavya' and public.game_me()->>'status'='active','an odd LinkedIn name leaves an existing player''s name alone');
+ update game.players set status='banned' where id=auth.uid();
+ delete from auth.users where id=auth.uid();
+ insert into auth.users(id,email,email_confirmed_at) values('00000000-0000-4000-8000-000000000007','new7@example.test',now());
+ perform pg_temp.connect(7,'New Name','li2');
+ perform pg_temp.fails('select public.game_me()','An admin removed you%');
  delete from auth.users where id=pg_temp.act(3);
  perform pg_temp.want(not exists(select 1 from game.linked where account='li3'),'erasing an account removes its LinkedIn record');
 end $$;
