@@ -5,7 +5,7 @@ import { buildMembers, membersDoor, type Members } from './members'
 import { buildStalls } from './stalls'
 import { buildGarden } from './garden'
 import { buildHall } from './hall'
-import { basketballEnds, basketballEquipment, benchSeats, canteen, classDoors, court, edge, footballField, footballGoals, frontD, frontK, ground, GROUND_Y, garden, gym, hall, heightAt, hostel, inside, liftAt, library, pitch, PLINTH, shed, soilAt, STEPS, STOREY, tower, towerDoor, wings, type Rect } from './plan'
+import { basketballEnds, basketballEquipment, benchSeats, canteen, classDoors, court, edge, footballField, footballGoals, frontD, frontK, ground, GROUND_Y, garden, gym, hall, heightAt, hostel, inside, liftAt, library, pitch, places, PLINTH, shed, soilAt, STEPS, STOREY, tower, towerDoor, wings, type PlaceId, type Rect } from './plan'
 
 export type Lamp = { x: number; y: number; z: number; color: number; power: number; always: boolean }
 export type Campus = {
@@ -271,6 +271,8 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
           for (const s of [-1, 1]) { k.box('steel', l + s * 0.7 - 0.05, l + s * 0.7 + 0.05, y, y + 2.25, back, back + 0.04); k.box('steel', l + s * 0.72 - 0.02, l + s * 0.72 + 0.02, y, y + 2.3, back - 1.5, back - 0.1) }
           k.box('steel', l - 0.75, l + 0.75, y + 2.15, y + 2.25, back, back + 0.04); k.box('steel', l - 0.72, l + 0.72, y, y + 2.3, back - 1.54, back - 1.5); k.box('granite', l - 0.72, l + 0.72, y - 0.05, y + 0.02, back - 1.5, back)
           k.box('tube', l - 0.4, l + 0.4, y + 2.26, y + 2.3, back - 1.1, back - 0.5, false, true); k.box('steel', l + 0.85, l + 0.97, y + 1.05, y + 1.35, back, back + 0.02); k.box('lamp', l + 0.89, l + 0.93, y + 1.22, y + 1.26, back + 0.02, back + 0.03); k.box('tube', l + 0.89, l + 0.93, y + 1.13, y + 1.17, back + 0.02, back + 0.03)
+          for (const s of [-1, 1]) k.box('yellow', l + s * 0.8 - 0.05, l + s * 0.8 + 0.05, y, y + 2.3, back + 0.01, back + 0.05)
+          k.box('tube', l - 0.7, l + 0.7, y + 2.58, y + 2.63, back + 0.02, back + 0.1, false, true)
           put(sign(f ? `LIFT  FLOOR ${f}` : 'LIFT  GROUND', 1.4, 0.24, { bg: '#1d4f6b', font: 'Barlow, Arial, sans-serif' }), l, y + 2.42, back + 0.05, 0)
         }
         k.solid(l - 0.75, l + 0.75, 0, 2.2, back - 0.1, back)
@@ -331,6 +333,8 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
       k.solid(q0, q1, 0, 2.3, door - 0.65, door + 0.65)
       for (const e2 of [door - 0.72, door + 0.65]) k.box('darkwood', q0 - 0.02, q1 + 0.04, 0, 2.37, e2, e2 + 0.07)
       k.box('darkwood', q0 - 0.02, q1 + 0.04, 2.3, 2.37, door - 0.65, door + 0.65, false, true)
+      for (const e2 of [door - 0.86, door + 0.74]) k.box('yellow', q1 + 0.03, q1 + 0.07, 0, 2.44, e2, e2 + 0.12)
+      k.box('yellow', q1 + 0.03, q1 + 0.07, 2.37, 2.44, door - 0.74, door + 0.74, false, true); k.box('tube', q1 + 0.03, q1 + 0.12, 2.73, 2.78, door - 0.6, door + 0.6, false, true)
       const room2 = classDoors.find((d) => d.block === wing.id && Math.abs(d.z - door) < 0.1)!
       put(sign(room2.name.split(', ')[1].toUpperCase(), 1.1, 0.26, { bg: '#1f3e63', fg: '#ffffff', font: 'Arial' }), q1 + 0.05, 2.55, door, Math.PI / 2)
       k.slab('z', 'dado', lo, hi, 0.1, 1.15, q1, q1 + 0.012); k.slab('z', 'maroonwood', door + 0.7, door + 1.9, 0.03, 2.25, q1 + 0.02, q1 + 0.07)
@@ -681,8 +685,8 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
   // Hedge between the ground and the east road, and planting in front of the library and gym
   for (let z = -18; z > -112; z -= 2.1) trees.push({ kind: 'bush', x: -142.9 + rnd() * 0.8, z, s: 2.3 + rnd() * 0.9, r: rnd() * 6 })
   for (const z of [-24, -36, -49, -63, -78, -92, -106]) tree(-142.6, z, 0.7)
-  for (let x = -74; x < -24; x += 2.3) if (Math.abs(x + 51) > 8) trees.push({ kind: 'bush', x: x + rnd(), z: -156.6 + rnd() * 0.7, s: 1.3 + rnd() * 1.1, r: rnd() * 6 })
-  for (let x = -128; x < -84; x += 2.2) if (Math.abs(x + 107) > 4) trees.push({ kind: 'bush', x: x + rnd(), z: -154.3 + rnd() * 0.5, s: 1.3 + rnd() * 1, r: rnd() * 6 })
+  for (let x = -74; x < -24; x += 2.3) if (Math.abs(x + 51) > 8 && Math.abs(x + 0.5 - towerDoor.x) > 3.6) trees.push({ kind: 'bush', x: x + rnd(), z: -156.6 + rnd() * 0.7, s: 1.3 + rnd() * 1.1, r: rnd() * 6 })
+  for (let x = -128; x < -84; x += 2.2) if (Math.abs(x + 107.5) > 5.4) trees.push({ kind: 'bush', x: x + rnd(), z: -154.3 + rnd() * 0.5, s: 1.3 + rnd() * 1, r: rnd() * 6 })
   for (const [x, z] of [[-16, -2.4], [-30, -2.4], [-44, -2.4], [-58, -2.4], [-74, -2.4], [-92, -2.4], [-108, -2.4], [-126, -2.4], [18, -141], [26, -146], [34, -142], [44, -147], [55, -142], [22, -158], [36, -162], [50, -158], [26, -176], [44, -180], [56, -172], [20, -198], [38, -204], [54, -214], [16, -222], [30, -226], [-14, -168], [-14, -182], [-60, -197], [-75, -198], [-92, -198], [-110, -198], [-130, -198], [-140, -170], [-146, -186], [-30, -156.2], [-68, -156.3], [-90, -156.3], [-124, -156.3], [-155, -60], [-157, -84], [-159, -96], [-158, -30], [-153, -152], [-160, -165]]) tree(x, z)
   for (let q = 0; q < 70; q++) { const a = rnd() * Math.PI * 2, r = 1 + rnd() * 0.9, x = -50 + Math.cos(a) * 150 * r, z = -118 + Math.sin(a) * 165 * r; if ((x < -172 || x > 72 || z > 56 || z < -270) && !(z > 38 && z < 56)) tree(x, z, 1.15) }
   for (let z = -10; z > -132; z -= 7) trees.push({ kind: 'palm', x: 63.6, z, s: 0.95 + rnd() * 0.3, r: rnd() * 6 })
@@ -803,6 +807,29 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
     auditorium: [k.solid(towerDoor.x - towerDoor.w / 2, towerDoor.x + towerDoor.w / 2, 0, 3, frontD - 0.3, frontD, 'door')],
   }
   const seats = buildHall(k, put, room)
+  // ------------------------------------------------------------------ Gateways
+  // The gym and library doors stand above the steps, which hide them from the ground. A tall gateway at the top
+  // of the steps, a red walk and a yellow surround show where each way in is, and the level it opens at.
+  const gateway = (zone: string, name: string, id: PlaceId, x: number, half: number, z: number, door: { w: number; h: number; y: number; z: number }) => {
+    k.zone = zone
+    const level = places.find((p) => p.id === id)!.level, sub = level > 1 ? `WAY IN  ·  LEVEL ${level}` : 'WAY IN  ·  OPEN TO ALL', w = half * 2 + 0.7
+    for (const s of [-1, 1]) { k.box('white', x + s * half - 0.2, x + s * half + 0.2, 0, 5.8, z - 0.2, z + 0.2, true); k.box('yellow', x + s * half - 0.24, x + s * half + 0.24, 0, 0.5, z - 0.24, z + 0.24) }
+    k.box('maroon', x - half - 0.35, x + half + 0.35, 3.85, 5.95, z - 0.14, z + 0.14); k.box('lamp', x - half, x + half, 3.8, 3.85, z - 0.1, z + 0.1)
+    for (const [side, ry] of [[1, 0], [-1, Math.PI]]) {
+      put(sign(name, w - 0.2, 1.15, { fg: '#ffffff', bg: '#7a1822', glow: true }), x, 5.22, z + side * 0.15, ry)
+      put(sign(sub, w - 0.7, 0.55, { fg: '#2a1c10', bg: '#f2c14e', glow: true }), x, 4.24, z + side * 0.15, ry)
+    }
+    lamps.push({ x, y: 3.6, z: z + 0.4, color: 0xffe2b8, power: 14, always: false })
+    k.box('redporch', x - door.w / 2, x + door.w / 2, 0.004, 0.016, door.z + (door.y ? 3.3 : 0), z)
+    const side = door.w / 2
+    for (const s of [-1, 1]) k.box('yellow', x + s * side - 0.11, x + s * side + 0.11, door.y, door.y + door.h + 0.22, door.z, door.z + 0.12)
+    k.box('yellow', x - side - 0.11, x + side + 0.11, door.y + door.h, door.y + door.h + 0.22, door.z, door.z + 0.12)
+  }
+  gateway('gym', 'GYM & BADMINTON', 'gym', (gym[0] + gym[1]) / 2, 4.2, -153.3, { w: 3.6, h: 2.8, y: 0, z: frontK })
+  gateway('library', 'CENTRAL LIBRARY', 'library', -51, 4.2, -153.3, { w: 4.8, h: 2.66, y: PLINTH, z: frontD })
+  gateway('library', 'AUDITORIUM', 'auditorium', towerDoor.x, 2.3, -153.3, { w: towerDoor.w, h: 2.75, y: 0, z: frontD })
+  gateway('canteen', 'CANTEEN', 'canteen', (canteen[0] + canteen[1]) / 2, 3, canteen[3] + 4.4, { w: 3.2, h: 2.6, y: 0, z: canteen[3] })
+
   const boards = buildStalls(k), members = buildMembers(k, lamps)
   const built = k.build()
   built.add(...boards, ...members.meshes)

@@ -65,7 +65,7 @@ export function buildMembers(k: Kit, lamps: Lamp[]) {
 
   // Signs in the courtyard: over the door, and on both sides of the stage that hides it
   const style = { bg: '#12303c', fg: '#ffd479', font: 'Barlow, Arial, sans-serif' }
-  put(sign('MEMBERS ROOM', 1.9, 0.3, style), 48.96, 2.52, zc); put(sign('MEMBERS ROOM →', 1.9, 0.28, style), 48.94, 2.4, zc - 5.6); put(sign('← MEMBERS ROOM', 1.9, 0.28, style), 48.94, 2.4, zc + 5.6)
+  put(glow(sign('MEMBERS ROOM', 2.8, 0.46, style), 0.8), 48.94, 2.6, zc); put(glow(sign('MEMBERS ROOM BEHIND THE STAGE', 4.2, 0.4, style), 0.6), 46.4, 4.28, zc); put(sign('MEMBERS ROOM →', 1.9, 0.28, style), 48.94, 2.4, zc - 5.6); put(sign('← MEMBERS ROOM', 1.9, 0.28, style), 48.94, 2.4, zc + 5.6)
   // Keeps the camera from looking through the stage's screen while someone walks behind it
   k.solid(46.5, 46.62, 0.95, 4.05, zc - 3.8, zc + 3.8)
   // A pair of doors that swing into the room
