@@ -12,7 +12,7 @@ const MONTH_BYTES = 600e9
 const STREAM = 8000 // bytes a second, a generous guess for one voice
 
 /** The auditorium above the library. Keep equal to `hall` in src/game/plan.ts, which a test checks. */
-export const hall = { rect: [-74, -28, -186, -160], y0: 3, y1: 8, stage: [-36, -28, -186, -160] }
+export const hall = { rect: [-70.2, -24.2, -187.4, -159.6], y0: 5.2, y1: 10.5, stage: [-33, -24.2, -184, -163] }
 const within = (r, s) => s[0] >= r[0] && s[0] <= r[1] && s[2] >= r[2] && s[2] <= r[3]
 export const inHall = (s) => !!s && s[1] >= hall.y0 && s[1] <= hall.y1 && within(hall.rect, s)
 export const onStage = (s) => inHall(s) && within(hall.stage, s)
