@@ -1,0 +1,555 @@
+import * as THREE from 'three'
+import { Kit, type Axis, type Box, type Hole } from './kit'
+import { canvasTexture, sign, type Materials } from './materials'
+import { canteen, court, edge, frontD, frontK, ground, gym, heightAt, hostel, inside, library, pitch, PLINTH, shed, STOREY, wings, type Rect } from './plan'
+
+export type Lamp = { x: number; y: number; z: number; color: number; power: number; always: boolean }
+export type Campus = {
+  group: THREE.Group
+  boxes: Box[]
+  lamps: Lamp[]
+  trees: { kind: 'tree-a' | 'tree-b' | 'bush' | 'palm'; x: number; z: number; s: number; r: number }[]
+  props: { model: string; x: number; y: number; z: number; s: number; r: number }[]
+  doors: Record<'library' | 'gym', Box[]>
+  interiors: { zone: string; rect: Rect; mesh: THREE.Object3D[] }[]
+  benches: { x: number; y: number; z: number; r: number }[]
+}
+
+export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
+  const k = new Kit(m), signs = new THREE.Group()
+  const lamps: Lamp[] = [], trees: Campus['trees'] = [], props: Campus['props'] = [], benches: Campus['benches'] = []
+  const put = (s: THREE.Object3D, x: number, y: number, z: number, ry: number) => { s.position.set(x, y, z); s.rotation.y = ry; signs.add(s) }
+  const prop = (model: string, x: number, z: number, s = 1, r = 0, y = heightAt(x, z)) => props.push({ model, x, y, z, s, r })
+  const room = (x: number, y: number, z: number, power = 14, color = 0xfff1dc) => lamps.push({ x, y: y - 0.7, z, color, power: power * 0.75, always: true })
+
+  /** One recessed window. out is the direction the wall faces, c the wall's outer plane. */
+  let count = 0
+  const window = (axis: Axis, c: number, out: number, a: number, y: number, w: number, h: number, o: { glass?: string; surround?: string; ledge?: boolean; bars?: number } = {}) => {
+    const g = o.glass ?? (++count * 7919) % 10 < 3 ? o.glass ?? 'litglass' : 'glass'
+    const a0 = a - w / 2, a1 = a + w / 2, y1 = y + h, at = c - out * 0.16
+    k.slab(axis, g, a0, a1, y, y1, at, at - out * 0.02)
+    const bar = (p: number, q: number, r: number, s: number) => k.slab(axis, 'frame', p, q, r, s, at, at + out * 0.05)
+    bar(a0, a0 + 0.06, y, y1); bar(a1 - 0.06, a1, y, y1); bar(a0, a1, y, y + 0.06); bar(a0, a1, y1 - 0.06, y1); bar(a0, a1, y + h * 0.66, y + h * 0.66 + 0.05)
+    for (let q = 1; q < (o.bars ?? 3); q++) { const p = a0 + (w * q) / (o.bars ?? 3); bar(p - 0.025, p + 0.025, y, y1) }
+    if (o.surround) {
+      const s = o.surround, t = 0.14
+      k.slab(axis, s, a0 - t, a0, y - t, y1 + t, c, c + out * 0.07); k.slab(axis, s, a1, a1 + t, y - t, y1 + t, c, c + out * 0.07)
+      k.slab(axis, s, a0, a1, y1, y1 + t, c, c + out * 0.07); k.slab(axis, s, a0, a1, y - t, y, c, c + out * 0.1)
+    }
+    if (o.ledge) k.slab(axis, 'white', a0 - 0.25, a1 + 0.25, y1 + 0.16, y1 + 0.24, c, c + out * 0.5)
+    return { a0, a1, y0: y, y1 } as Hole
+  }
+
+  // ------------------------------------------------------------------ Blocks A, B and C
+  const H = STOREY * 5
+  wings.forEach((wing, index) => {
+    const [x0, x1, z0, z1] = wing.rect, zc = (z0 + z1) / 2, main = wing.id === 'block-b', L = z1 - z0, bays = 10, bay = L / bays
+    const wall = main ? 'white' : 'pale'
+    k.zone = wing.id
+    // Front, facing the ground
+    const holes: Hole[] = []
+    for (let f = 0; f < 5; f++)
+      for (let b = 0; b < bays; b++) {
+        const middle = b === 4 || b === 5
+        if (middle && (main ? f < 4 : f < 2)) continue
+        if (main && (b === 3 || b === 6) && f > 0 && f < 4) continue
+        holes.push(window('z', x0, -1, z0 + (b + 0.5) * bay, f * STOREY + 1, main ? 1.75 : 1.6, 1.55, { surround: 'white', ledge: f < 4, glass: f === 0 && !middle ? 'clear' : undefined }))
+      }
+    holes.push({ a0: zc - 2.6, a1: zc + 2.6, y0: 0, y1: 3 })
+    if (!main) holes.push(window('z', x0, -1, zc, STOREY + 0.8, 6.4, 1.9, { glass: 'blueglass', surround: 'white', bars: 6 }))
+    k.wall('z', wall, z0, z1, 0, H, x0, x0 + 0.3, holes)
+    for (let b = 0; b <= bays; b++) {
+      const z = z0 + b * bay
+      if (b === 5) continue
+      k.slab('z', 'white', z - 0.28, z + 0.28, 0, main ? H - STOREY : H - 0.2, x0, x0 - 0.2)
+      k.slab('z', 'white', z - 0.38, z + 0.38, 0, 0.9, x0, x0 - 0.3)
+    }
+    for (const [y, h, d] of main ? [[STOREY, 0.2, 0.26], [STOREY * 4, 0.34, 0.45], [H - 0.35, 0.35, 0.6]] : [[STOREY, 0.16, 0.26], [STOREY * 2, 0.22, 0.32], [STOREY * 3 - 0.1, 0.95, 0.42], [STOREY * 4, 0.2, 0.3], [H - 0.35, 0.35, 0.6]])
+      k.slab('z', 'white', z0, z1, y, y + h, x0, x0 - d)
+    if (!main)
+      for (let b = 0; b < bays; b++) if (b < 4 || b > 5) k.slab('z', 'white', z0 + b * bay + 0.35, z0 + (b + 1) * bay - 0.35, STOREY * 2 + 0.2, STOREY * 2 + 0.75, x0, x0 - 0.32)
+
+    if (main) {
+      // White portal with tall glass, over a flat-roofed porch on paired columns
+      const w = 5.6, d = 0.9
+      k.slab('z', 'white', zc - w, zc - w + 1.5, 0, H - STOREY + 1.2, x0, x0 - d); k.slab('z', 'white', zc + w - 1.5, zc + w, 0, H - STOREY + 1.2, x0, x0 - d)
+      k.slab('z', 'white', zc - w, zc + w, H - STOREY - 0.6, H - STOREY + 1.4, x0, x0 - d - 0.05); k.slab('z', 'white', zc - w - 0.25, zc + w + 0.25, H - STOREY + 1.4, H - STOREY + 1.7, x0, x0 - d - 0.35)
+      k.slab('z', 'blueglass', zc - w + 1.5, zc + w - 1.5, 5.6, H - STOREY - 0.6, x0 - 0.12, x0 - 0.2)
+      for (let q = 0; q <= 5; q++) { const z = zc - w + 1.5 + q * ((2 * w - 3) / 5); k.slab('z', 'charcoal', z - 0.04, z + 0.04, 5.6, H - STOREY - 0.6, x0 - 0.2, x0 - 0.26) }
+      for (let y = 7; y < H - STOREY - 0.8; y += 1.45) k.slab('z', 'charcoal', zc - w + 1.5, zc + w - 1.5, y, y + 0.06, x0 - 0.2, x0 - 0.26)
+      const p0 = 6.4, p1 = x0, s0 = zc - 6, s1 = zc + 6
+      k.box('white', p0 - 0.5, p1, 4.85, 5.25, s0 - 0.5, s1 + 0.5); k.box('white', p0 - 0.2, p1, 4.3, 4.85, s0 - 0.2, s1 + 0.2)
+      k.box('white', p0 - 0.5, p0 - 0.25, 5.25, 5.85, s0 - 0.5, s1 + 0.5); k.box('white', p0 - 0.5, p1, 5.25, 5.85, s0 - 0.5, s0 - 0.25); k.box('white', p0 - 0.5, p1, 5.25, 5.85, s1 + 0.25, s1 + 0.5)
+      for (let z = s0 - 0.3; z < s1 + 0.4; z += 0.5) k.box('white', p0 - 0.42, p0 - 0.2, 4.62, 4.85, z, z + 0.24)
+      k.box('redporch', p0, p1 - 0.02, 4.24, 4.3, s0, s1, false, true)
+      for (const z of [s0 + 0.35, s0 + 1.5, s1 - 1.5, s1 - 0.35]) {
+        k.box('white', p0 + 0.05, p0 + 0.95, 0, 0.9, z - 0.45, z + 0.45, true); k.box('white', p0, p0 + 1, 0.82, 0.92, z - 0.5, z + 0.5)
+        k.cylinder('white', p0 + 0.5, z, 0.9, 4, 0.32, 0.27, 20); k.box('white', p0 + 0.1, p0 + 0.9, 4, 4.3, z - 0.4, z + 0.4)
+      }
+      for (const z of [s0 + 0.35, s1 - 0.35]) { k.box('white', 13.4, 14.2, 0, 0.9, z - 0.4, z + 0.4, true); k.cylinder('white', 13.8, z, 0.9, 4.3, 0.32, 0.27, 20) }
+      k.box('redporch', x0 - 0.06, x0 - 0.01, 0, 4.3, zc - 5.6, zc - 2.7); k.box('redporch', x0 - 0.06, x0 - 0.01, 0, 4.3, zc + 2.7, zc + 5.6)
+      k.box('redporch', p0 - 0.4, p1, 0.005, 0.03, s0, s1)
+      put(sign('BLOCK-B', 5, 0.6, { bg: '#9b1f2a', sub: undefined }), p0 - 0.22, 4.52, zc, -Math.PI / 2)
+      put(sign('CMR TECHNICAL CAMPUS', 5.4, 0.5, { fg: '#f2e6c8', bg: '#5a1c1f' }), x0 - 0.5, 3.62, zc, -Math.PI / 2)
+      lamps.push({ x: 10.5, y: 4, z: zc, color: 0xffe2b8, power: 16, always: false })
+      // Tall columns at the wing's corners
+      for (const z of [z0 + 1.5, z1 - 1.5]) {
+        k.box('white', x0 - 1.5, x0, 0, 1.3, z - 1.4, z + 1.4, true); k.box('white', x0 - 1.7, x0, 1.3, 1.6, z - 1.55, z + 1.55)
+        k.cylinder('white', x0 - 0.75, z, 1.6, H - STOREY - 1.4, 0.55, 0.48, 24)
+        k.box('white', x0 - 1.4, x0, H - STOREY - 1.4, H - STOREY - 0.9, z - 0.75, z + 0.75)
+        k.box('white', x0 - 1.6, x0, H - STOREY - 0.9, H - STOREY + 0.1, z - 1.5, z + 1.5); k.box('white', x0 - 1.9, x0, H - STOREY + 0.1, H - STOREY + 0.4, z - 1.7, z + 1.7)
+        k.box('white', x0 - 0.9, x0, H - STOREY + 0.4, H - 0.3, z - 1.2, z + 1.2)
+      }
+    } else {
+      // Smaller entrance with a red-edged canopy and brick path
+      k.box('white', x0 - 3.4, x0, 3.12, 3.45, zc - 4, zc + 4); k.box('maroon', x0 - 3.46, x0 - 3.4, 3.05, 3.65, zc - 4.05, zc + 4.05)
+      k.box('maroon', x0 - 3.4, x0, 3.05, 3.65, zc - 4.06, zc - 4); k.box('maroon', x0 - 3.4, x0, 3.05, 3.65, zc + 4, zc + 4.06)
+      for (const z of [zc - 3.7, zc + 3.7]) k.box('white', x0 - 3.2, x0 - 2.8, 0, 3.12, z - 0.2, z + 0.2, true)
+      put(sign(wing.name.toUpperCase().replace(' ', '-'), 3.6, 0.46, {}), x0 - 3.47, 3.35, zc, -Math.PI / 2)
+      k.quad('brick', [6, 0.025, zc + 5.4], [x0, 0.025, zc + 2.9], [x0, 0.025, zc - 2.9], [6, 0.025, zc - 5.4])
+      lamps.push({ x: x0 - 1.8, y: 2.9, z: zc, color: 0xffe2b8, power: 10, always: false })
+    }
+    // Glass doors, standing open
+    for (const s of [-1, 1]) { k.box('clear', x0 + 0.1, x0 + 1.3, 0.05, 2.9, zc + s * 2.55 - 0.02, zc + s * 2.55 + 0.02); k.box('black', x0 + 0.08, x0 + 0.16, 0, 3, zc + s * 2.55 - 0.05, zc + s * 2.55 + 0.05) }
+
+    // Back and ends
+    const strip = wing.id === 'block-c' ? 'teal' : 'dark'
+    const side = (axis: Axis, c: number, out: number, a0: number, a1: number, n: number, mat: string, stripMat: string) => {
+      const hs: Hole[] = [], step = (a1 - a0) / n
+      for (let f = 0; f < 5; f++) for (let b = 0; b < n; b++) hs.push(window(axis, c, out, a0 + (b + 0.5) * step, f * STOREY + 1.1, 1.35, 1.25, { bars: 2, surround: mat }))
+      k.wall(axis, mat, a0, a1, 0, H, c, c - out * 0.3, hs)
+      for (let b = 1; b < n; b++) { const a = a0 + b * step; k.slab(axis, stripMat, a - 0.12, a + 0.12, 0, H - 0.3, c, c + out * 0.06) }
+      for (let f = 1; f < 5; f++) k.slab(axis, mat, a0, a1, f * STOREY - 0.05, f * STOREY + 0.08, c, c + out * 0.05)
+    }
+    side('z', x1, 1, z0, z1, 10, 'grey', strip)
+    if (index === 0) side('x', z1, 1, x0, x1, 10, 'grey', 'dark')
+    else k.wall('x', 'grey', x0, x1, 0, H, z1, z1 - 0.3, [], index === 1)
+    if (index === 2) { side('x', z0, -1, x0, x1, 10, 'white', 'teal'); k.box('white', x0 - 0.6, x1 + 0.6, STOREY * 4 - 0.1, STOREY * 4 + 0.2, z0 - 1, z0) }
+    else k.wall('x', 'grey', x0, x1, 0, H, z0, z0 + 0.3, [], index === 0)
+    if (index === 0) k.box('grey', x0 + 2.5, x0 + 2.8, 0, H - 1, z0 - 2, z0, true)
+
+    // Roof: white pitched sheets round an open courtyard, with solar strips
+    const cx0 = 29, cx1 = 47, cz0 = zc - 7, cz1 = zc + 7
+    k.gable('roof', 'grey', x0 - 0.7, 28, z0 - 0.2, z1 + 0.2, H, 1.7, 'z'); k.gable('roof', 'grey', 48, x1 + 0.7, z0 - 0.2, z1 + 0.2, H, 1.7, 'z')
+    k.gable('roof', 'grey', 30.4, 45.6, z0, cz0 - 0.3, H + 0.1, 1.1, 'x'); k.gable('roof', 'grey', 30.4, 45.6, cz1 + 0.3, z1, H + 0.1, 1.1, 'x')
+    for (const [a, b] of [[28, 30.4], [45.6, 48]]) {
+      k.box('grey', a, b, H - 0.2, H, z0, z1)
+      for (let z = z0 + 0.6; z < z1 - 2; z += 2.1) k.quad('solar', [a + 0.2, H + 0.25, z + 1.9], [b - 0.2, H + 0.25, z + 1.9], [b - 0.2, H + 0.8, z], [a + 0.2, H + 0.8, z])
+    }
+    if (wing.id === 'block-c') for (let x = cx0 + 0.4; x < cx1 - 1; x += 2.1) k.quad('solar', [x, H + 0.2, zc], [x + 1.95, H + 0.2, zc], [x + 1.95, H + 1.6, cz0], [x, H + 1.6, cz0])
+
+    // Courtyard: turf floor, open galleries on every floor
+    k.zone = wing.id
+    k.box('turf', cx0, cx1, 0, 0.03, cz0, cz1)
+    for (const [axis, c, out, a0, a1] of [['z', cx0, 1, cz0, cz1], ['z', cx1, -1, cz0, cz1], ['x', cz0, 1, cx0, cx1], ['x', cz1, -1, cx0, cx1]] as [Axis, number, number, number, number][]) {
+      const back = c - out * 2, open = axis === 'z' && c === cx0
+      if (!open) k.slab(axis, 'cream', a0 - 2, a1 + 2, 0, H, back, back - out * 0.1, true)
+      else k.slab(axis, 'cream', a0 - 2, a1 + 2, STOREY, H, back, back - out * 0.1)
+      for (let f = 0; f < 5; f++) {
+        const y = f * STOREY
+        if (f) { k.slab(axis, 'white', a0, a1, y - 0.3, y, c, back); k.slab(axis, f % 2 ? 'blue' : 'white', a0, a1, y, y + 1, c, c - out * 0.14); k.slab(axis, 'steel', a0, a1, y + 1.02, y + 1.07, c - out * 0.04, c - out * 0.1) }
+        if (!(open && f === 0)) for (let a = a0 + 2.4; a < a1 - 1.5; a += 4.6) { k.slab(axis, 'maroonwood', a - 0.5, a + 0.5, y + 0.02, y + 2.15, back, back + out * 0.04); k.slab(axis, 'frame', a + 1.1, a + 2.7, y + 0.95, y + 2.15, back, back + out * 0.04) }
+        if (!open && f === 0) k.slab(axis, 'dado', a0 - 2, a1 + 2, 0, 1.15, back, back + out * 0.02)
+      }
+      for (let a = a0; a <= a1 + 0.01; a += (a1 - a0) / 4) k.slab(axis, 'blue', a - 0.2, a + 0.2, 0, H, c + out * 0.02, c - out * 0.4, true)
+      k.slab(axis, 'white', a0, a1, H - 0.5, H + 0.35, c, c - out * 0.3)
+    }
+
+    // Ground floor rooms: lobby, corridor beside the courtyard, a classroom each side
+    k.zone = wing.id + '-in'
+    const q0 = 25, q1 = 25.2, top = 3.2
+    k.box('granite', x0 + 0.02, cx0, 0, 0.02, zc - 5, zc + 5); k.box('tile', q1, cx0, 0, 0.02, z0 + 0.3, zc - 5); k.box('tile', q1, cx0, 0, 0.02, zc + 5, z1 - 0.3)
+    k.box('ceiling', x0 + 0.3, cx0, top, STOREY - 0.05, z0 + 0.3, z1 - 0.3)
+    for (const s of [-1, 1]) {
+      const a = zc + s * 5, dadoAt = a - s * 0.11
+      k.slab('x', 'peach', x0 + 0.3, q1, 0, top, a - 0.1, a + 0.1, true); k.slab('x', 'dado', x0 + 0.3, q1, 0.12, 1.15, dadoAt, dadoAt - s * 0.012); k.slab('x', 'black', x0 + 0.3, q1, 0, 0.12, dadoAt, dadoAt - s * 0.02)
+      // granite bands and beams
+      k.box('black', x0 + 0.4, q1, 0.02, 0.026, a - s * 1.1 - 0.14, a - s * 1.1 + 0.14); k.box('black', x0 + 0.4, q1, 0.02, 0.026, a - s * 0.45 - 0.07, a - s * 0.45 + 0.07)
+      k.box('beam', x0 + 0.3, q1, top - 0.45, top, zc + s * 1.9 - 0.15, zc + s * 1.9 + 0.15)
+      const door = zc + s * 8, z2 = s < 0 ? z0 + 0.3 : z1 - 0.3, lo = Math.min(a, z2), hi = Math.max(a, z2)
+      k.wall('z', 'room', lo, hi, 0, top, q0, q1, [{ a0: door - 0.65, a1: door + 0.65, y0: 0, y1: 2.3 }])
+      k.slab('z', 'dado', lo, hi, 0.1, 1.15, q1, q1 + 0.012); k.slab('z', 'maroonwood', door + 0.7, door + 1.9, 0.03, 2.25, q1 + 0.02, q1 + 0.07)
+      k.box('tile', x0 + 0.3, q0, 0, 0.02, lo, hi)
+      // Corridor's far side, where it runs past the solid part of the block
+      const e = zc + s * 7
+      k.wall('z', 'peach', Math.min(e, z2), Math.max(e, z2), 0, top, cx0, cx0 + 0.15); k.slab('z', 'dado', Math.min(e, z2), Math.max(e, z2), 0.1, 1.15, cx0, cx0 - 0.012)
+      k.slab('x', 'peach', q1, cx0, 0, top, z2, z2 - s * 0.05, true)
+      // Classroom: green board on the end wall, maroon benches, false ceiling
+      const face = z2 - s * 0.02, dir = -s
+      k.slab('x', 'room', x0 + 0.3, q0, 0, top, z2, z2 + dir * 0.02); k.slab('x', 'room', x0 + 0.3, q0, 0, top, a + s * 0.1, a + s * 0.12)
+      k.box('falseceiling', x0 + 0.3, q0, top - 0.06, top, lo, hi, false, true)
+      k.slab('x', 'steel', 17.4, 22.6, 0.95, 2.45, face + dir * 0.02, face + dir * 0.05); k.slab('x', 'green', 17.46, 22.54, 1.01, 2.39, face + dir * 0.05, face + dir * 0.06)
+      k.slab('x', 'tile', x0 + 0.3, q0 - 1.6, 0, 0.16, face, face + dir * 2.1); k.box('panel', 16.2, 16.8, 0.16, 1.3, z2 + dir * 1.2 - 0.25, z2 + dir * 1.2 + 0.25, true)
+      for (let r = 0; r < 6; r++)
+        for (const x of [16.1, 20.3]) {
+          const z = z2 + dir * (3.6 + r * 1.55)
+          k.slab('x', 'maroonwood', x, x + 3.5, 0.74, 0.8, z, z + dir * 0.45); k.slab('x', 'maroonwood', x, x + 3.5, 0.3, 0.8, z, z + dir * 0.03); k.slab('x', 'maroonwood', x, x + 3.5, 0.42, 0.47, z + dir * 0.62, z + dir * 0.96)
+          for (const q of [x + 0.05, x + 1.7, x + 3.4]) { k.slab('x', 'trim', q, q + 0.06, 0, 0.74, z + dir * 0.05, z + dir * 0.4); k.slab('x', 'trim', q, q + 0.06, 0, 0.42, z + dir * 0.66, z + dir * 0.92) }
+          k.solid(x, x + 3.5, 0, 0.8, Math.min(z, z + dir * 0.96), Math.max(z, z + dir * 0.96))
+        }
+      for (const x of [17.6, 22]) { k.box('tube', x - 0.3, x + 0.3, top - 0.09, top - 0.05, (lo + hi) / 2 - 0.6, (lo + hi) / 2 + 0.6, false, true); prop('ceiling_fan', x, a + s * 5, 0.9, 0, top - 0.62) }
+      room(20, 2.8, (lo + hi) / 2)
+    }
+    for (const x of [18.4, 22]) k.box('beam', x - 0.15, x + 0.15, top - 0.45, top, zc - 5, zc + 5)
+    // Admin office portal on the lobby's south wall, seats and plants
+    const w = zc - 4.88
+    k.box('trim', 17, 21.4, 0, 2.7, w, w + 0.14, false); k.box('steel', 18, 20.4, 0, 2.15, w + 0.14, w + 0.16); k.box('clear', 18.05, 20.35, 0.05, 2.1, w + 0.17, w + 0.18)
+    if (main) put(sign('ADMIN OFFICE', 3, 0.4, { fg: '#6b6e73' }), 19.2, 2.43, w + 0.16, 0)
+    else put(sign('STAFF ROOM', 2.4, 0.34, { fg: '#6b6e73' }), 19.2, 2.43, w + 0.16, 0)
+    for (let q = 0; q < 6; q++) { const x = 17.2 + q * 0.62 + (q > 2 ? 0.3 : 0); k.box('steel', x, x + 0.55, 0.42, 0.46, zc + 3.95, zc + 4.5); k.box('steel', x, x + 0.55, 0.46, 0.95, zc + 4.5, zc + 4.54); k.box('charcoal', x + 0.25, x + 0.3, 0, 0.42, zc + 4.2, zc + 4.26) }
+    k.solid(17.2, 21.2, 0, 0.9, zc + 3.95, zc + 4.6)
+    for (const [x, z] of [[24.2, zc - 4.3], [24.2, zc + 4.3], [16.2, zc - 4.3], [16.2, zc + 4.3]]) prop('potted_plant_02', x, z, 1.5, x + z, 0.02)
+    room(20, 2.7, zc, 20, 0xffe6c4); room(27.1, 2.8, zc - 12, 8); room(27.1, 2.8, zc + 12, 8)
+    for (let z = z0 + 3; z < z1; z += 6) k.box('tube', 26.9, 27.3, top - 0.05, top - 0.01, z - 0.6, z + 0.6, false, true)
+    if (index < 2) prop('metal_trash_can', 14, zc + 6.5, 1, 0)
+  })
+  k.zone = 'block-a'
+  // North end sign and the sheet-roofed sheds at its foot
+  const board = new THREE.Group(); board.add(sign('CMR TECHNICAL CAMPUS', 38, 2.6, { bg: '#2b2a2c', fg: '#e9ecef', logo: true }))
+  put(board, 38, STOREY * 5 + 0.35, -5.6, 0); k.box('dark', 19, 57, H - 1, H + 1.7, -5.95, -5.66)
+  for (const [a, b, y] of [[33, 47, 3], [48.5, 59, 2.6]]) { k.quad('rust', [a, y - 0.5, -1.6], [b, y - 0.5, -1.6], [b, y, -5.8], [a, y, -5.8]); for (const x of [a + 0.2, (a + b) / 2, b - 0.2]) k.cylinder('charcoal', x, -1.8, 0, y - 0.5, 0.05, 0.05, 8, true) }
+
+  // ------------------------------------------------------------------ Gate, walls and drive
+  k.zone = 'gate'
+  const arch = new THREE.Shape(), hw = 7.4, ah = 6.2, rad = 2
+  arch.moveTo(-hw, 0); arch.lineTo(-hw, ah - rad); arch.quadraticCurveTo(-hw, ah, -hw + rad, ah); arch.lineTo(hw - rad, ah); arch.quadraticCurveTo(hw, ah, hw, ah - rad); arch.lineTo(hw, 0)
+  arch.lineTo(hw - 1.1, 0); arch.lineTo(hw - 1.1, ah - 2.3); arch.quadraticCurveTo(hw - 1.1, ah - 1, hw - 2.4, ah - 1); arch.lineTo(-hw + 2.4, ah - 1); arch.quadraticCurveTo(-hw + 1.1, ah - 1, -hw + 1.1, ah - 2.3); arch.lineTo(-hw + 1.1, 0)
+  const ag = new THREE.ExtrudeGeometry(arch, { depth: 3, bevelEnabled: true, bevelSize: 0.08, bevelThickness: 0.08, bevelSegments: 2, curveSegments: 10 })
+  k.geometry('charcoal', ag, new THREE.Matrix4().makeTranslation(0, 0, -1.5))
+  k.box('trim', -hw + 1.6, hw - 1.6, ah + 0.08, ah + 0.16, -1.4, 1.4)
+  k.solid(-hw, -hw + 1.1, 0, 6, -1.6, 1.6); k.solid(hw - 1.1, hw, 0, 6, -1.6, 1.6)
+  for (let x = -6.2; x <= 6.2; x += 0.22) k.box('black', x - 0.018, x + 0.018, 0.12, 2.1, 0.9, 0.94)
+  for (const y of [0.12, 1.1, 2.06]) k.box('black', -6.3, 6.3, y, y + 0.07, 0.88, 0.96)
+  k.solid(-7, 7, 0, 6, 0.8, 1.2, 'edge')
+  k.box('cream', 8, 11.4, 0, 2.9, -3.6, -0.6, true); k.box('white', 7.7, 11.7, 2.9, 3.1, -3.9, -0.3); k.box('glass', 7.97, 8, 1, 2.2, -2.9, -1.4); k.box('maroonwood', 8.6, 9.5, 0, 2.1, -3.63, -3.6)
+  lamps.push({ x: 0, y: 4.8, z: 0, color: 0xffe0b0, power: 26, always: false })
+  const perimeter = (axis: Axis, a0: number, a1: number, c: number) => {
+    k.slab(axis, 'boundary', a0, a1, 0, 2.4, c - 0.15, c + 0.15); k.slab(axis, 'grey', a0, a1, 2.4, 2.5, c - 0.22, c + 0.22)
+    for (let a = a0; a < a1; a += 6) k.slab(axis, 'boundary', a, a + 0.4, 0, 2.6, c - 0.24, c + 0.24)
+    if (axis === 'x') k.solid(a0, a1, 0, 9, c - 0.4, c + 0.4, 'edge')
+    else k.solid(c - 0.4, c + 0.4, 0, 9, a0, a1, 'edge')
+  }
+  perimeter('x', edge[0], -7.4, 0); perimeter('x', 7.4, edge[1], 0); perimeter('z', edge[2], 0, edge[0]); perimeter('z', edge[2], 0, edge[1])
+  perimeter('x', edge[0], -56, -203.5); perimeter('z', edge[2], -203.5, -56); perimeter('x', -56, edge[1], edge[2])
+
+  k.zone = 'drive'
+  const flat = (mat: string, x0: number, x1: number, z0: number, z1: number, y: number) => k.quad(mat, [x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0])
+  flat('drive', -7, 10.6, -212, 40, 0.012); flat('concrete', -145, -7, -158.6, -152.6, 0.012); flat('concrete', -7, 14, -206, -136, 0.016); flat('concrete', -24, -7, -236, -152.6, 0.012); flat('concrete', -56, -24, -205.6, -189, 0.012)
+  for (const [a, b] of [[-5.6, -16], [-38, -60.4], [-81.6, -102], [-124, -134]]) flat('brick', 10.6, 11.2, Math.min(a, b), Math.max(a, b), 0.02)
+  // Kerbed beds in front of the blocks, and islands beside the porch
+  const bed = (x0: number, x1: number, z0: number, z1: number) => {
+    k.box('soil', x0, x1, 0, 0.14, z0, z1); k.quad('grass', [x0, 0.145, z1], [x1, 0.145, z1], [x1, 0.145, z0], [x0, 0.145, z0])
+    for (const [a, b, c, d] of [[x0 - 0.16, x0, z0 - 0.16, z1 + 0.16], [x1, x1 + 0.16, z0 - 0.16, z1 + 0.16], [x0, x1, z0 - 0.16, z0], [x0, x1, z1, z1 + 0.16]]) k.box('steps', a, b, 0, 0.22, c, d)
+  }
+  for (const [a, b] of [[-46, -33], [-21, -8], [-63, -52], [-90, -79], [-107, -94], [-132, -119]]) {
+    bed(11.4, 14.6, a, b)
+    for (let z = a + 1.2; z < b - 0.6; z += 2.1) trees.push({ kind: 'bush', x: 12.2 + ((z * 7) % 1.8 + 1.8) % 1.8, z, s: 0.55 + Math.abs((z * 3.7) % 0.35), r: z })
+    trees.push({ kind: 'palm', x: 13, z: (a + b) / 2, s: 0.55, r: a })
+  }
+  for (const [a, b] of [[-62, -52], [-90, -80]]) { bed(5.2, 6.4, a, b); for (let z = a + 1; z < b; z += 1.8) trees.push({ kind: 'bush', x: 5.8, z, s: 0.5, r: z }) }
+  // Red terraces stepping down to the ground
+  for (let q = 0; q < 4; q++) {
+    const x1 = -14.4 - q * 0.62, y = -0.02 - q * 0.17
+    k.box('steps', x1 - 0.62, x1, y - 0.5, y, -120, -14); k.box('trim', x1 - 0.62, x1 - 0.54, y, y + 0.012, -120, -14)
+    k.box('steps', -140, -8, y - 0.5, y, -152.55 + q * 0.6, -151.95 + q * 0.6); k.box('trim', -140, -8, y, y + 0.012, -152.03 + q * 0.6, -151.95 + q * 0.6)
+  }
+  k.box('steps', -14.4, -13.9, 0, 0.35, -120, -99); k.box('steps', -14.4, -13.9, 0, 0.35, -88, -76); k.box('steps', -14.4, -13.9, 0, 0.35, -66, -14)
+  for (const z of [-28, -48, -84, -112]) { prop('painted_wooden_bench', -9.4, z, 1, -Math.PI / 2); benches.push({ x: -9.4, y: 0, z, r: Math.PI / 2 }); k.solid(-9.8, -9, 0, 0.6, z - 0.7, z + 0.7) }
+  for (const z of [-12, -34, -58, -86, -112, -138, -166, -196]) { prop('street_lamp_01', -8, z, 1, Math.PI / 2); k.solid(-8.15, -7.85, 0, 4, z - 0.15, z + 0.15); lamps.push({ x: -7.4, y: 4.4, z, color: 0xffd9a0, power: 60, always: false }) }
+  for (const [x, z] of [[-60, -154.5], [-86, -154.5], [-112, -154.5], [-22, -154.5], [-20, -196], [-30, -200]]) { prop('street_lamp_01', x, z, 1, 0); lamps.push({ x, y: 4.4, z: z + 0.6, color: 0xffd9a0, power: 60, always: false }) }
+  for (const [x, z] of [[-9.6, -42], [-9.6, -96], [-26, -156.6], [-22, -202]]) prop('metal_trash_can', x, z, 1, 0)
+
+  // ------------------------------------------------------------------ Block D: the blue library building
+  k.zone = 'library'
+  {
+    const [x0, x1, z0] = library, z1 = frontD, xc = -51, T = 15.4, tower = x0 + 8, P = PLINTH
+    const hs: Hole[] = [{ a0: xc - 2.4, a1: xc + 2.4, y0: P, y1: P + 2.7 }], n = 11, step = (x1 - tower) / n
+    for (let b = 0; b < n; b++) {
+      const x = tower + (b + 0.5) * step, mid = Math.abs(x - xc) < 6
+      if (!mid) { hs.push(window('x', z1, 1, x, P + 0.9, 1.7, 1.7, { surround: 'white', glass: 'clear' })); k.slab('x', 'white', x - 1.35, x + 1.35, P + 0.1, 7.1, z1, z1 + 0.05) }
+      else if (Math.abs(x - xc) > 3) hs.push({ a0: x - 0.01, a1: x, y0: 6, y1: 6.01 })
+      hs.push(window('x', z1, 1, x, 4.9, mid ? 2.6 : 1.7, mid ? 2.2 : 1.5, { surround: 'white' }))
+      hs.push(window('x', z1, 1, x, 7.9, 1.2, 0.8, { surround: 'white', bars: 2 }))
+    }
+    k.wall('x', 'blue', tower, x1, 0, 9, z1, z1 - 0.3, hs)
+    // Overhanging pale top floor with tall glass, and the blue centre panel
+    const up: Hole[] = []
+    for (let b = 0; b < n; b++) { const x = tower + (b + 0.5) * step; if (Math.abs(x - xc) > 6) up.push(window('x', z1 + 1.1, 1, x, 9.9, 2.5, 4, { glass: 'blueglass', bars: 2 })) }
+    k.wall('x', 'white', tower, x1, 9, T, z1 + 1.1, z1 + 0.8, up, false); k.box('white', tower, x1, 8.9, 9.05, z1, z1 + 1.1, false, true)
+    k.box('blue', xc - 6, xc + 6, 9, T + 0.9, z1, z1 + 1.9, false, true); k.box('trim', xc - 4.9, xc + 4.9, 10, 14.7, z1 + 1.9, z1 + 1.95); k.box('blueglass', xc - 4.7, xc + 4.7, 10.2, 14.5, z1 + 1.95, z1 + 1.98)
+    for (let q = 1; q < 8; q++) k.box('charcoal', xc - 4.7 + q * 1.175 - 0.03, xc - 4.7 + q * 1.175 + 0.03, 10.2, 14.5, z1 + 1.98, z1 + 2)
+    for (const y of [11.6, 13]) k.box('charcoal', xc - 4.7, xc + 4.7, y, y + 0.05, z1 + 1.98, z1 + 2)
+    for (let b = 0; b <= n; b += 2) k.box('white', tower + b * step - 0.15, tower + b * step + 0.15, 8.3, 8.9, z1, z1 + 1)
+    // Ends and back
+    const flank = (axis: Axis, c: number, out: number, a0: number, a1: number, cnt: number, mat: string) => {
+      const h2: Hole[] = [], s2 = (a1 - a0) / cnt
+      for (let f = 0; f < 4; f++) for (let b = 0; b < cnt; b++) if (!(out > 0 && axis === 'z' && f === 0)) h2.push(window(axis, c, out, a0 + (b + 0.5) * s2, f * 3.6 + 1.6, 1.4, 1.4, { surround: 'white', ledge: true }))
+      k.wall(axis, mat, a0, a1, 0, T, c, c - out * 0.3, h2)
+      for (let y = 2.4; y < T; y += 2.2) k.slab(axis, 'white', a0, a1, y, y + 0.04, c, c + out * 0.015)
+    }
+    flank('z', x0, -1, z0, z1, 7, 'blue'); flank('z', x1, 1, z0, z1, 6, 'blue'); flank('x', z0, -1, x0, x1, 12, 'cream')
+    k.wall('x', 'blue', x0, tower, 0, T, z1, z1 - 0.3, [])
+    for (let y = 1.8; y < T; y += 1.7) k.box('white', x0, tower, y, y + 0.05, z1, z1 + 0.015)
+    k.box('white', x0 - 0.3, tower, T, T + 0.5, z0, z1 + 0.3); k.gable('roof', 'white', tower - 0.2, x1 + 0.4, z0 - 0.4, z1 + 1.4, T, 3, 'x')
+    put(sign('CMR TECHNICAL CAMPUS', 9, 1, { fg: '#24385c' }), tower - 0.22, T + 1.2, (z0 + z1) / 2, -Math.PI / 2)
+    // Canopy, name and the black steps
+    k.box('white', xc - 6.5, xc + 6.5, 3.95, 4.3, z1, z1 + 4.2, false, true); k.box('maroon', xc - 6.55, xc + 6.55, 3.85, 4.85, z1 + 4.2, z1 + 4.3, false, true); k.box('trim', xc - 6.6, xc + 6.6, 4.85, 4.95, z1, z1 + 4.35)
+    for (const s of [-1, 1]) { k.box('maroon', xc + s * 6.5 - 0.05, xc + s * 6.5 + 0.05, 3.85, 4.85, z1, z1 + 4.2); k.box('blue', xc + s * 6.1 - 0.4, xc + s * 6.1 + 0.4, 0, 4, z1 + 0.1, z1 + 1.2, true) }
+    put(sign('BLOCK-D', 5.2, 0.8, {}), xc, 4.36, z1 + 4.32, 0); k.box('black', xc - 3, xc + 3, P + 2.7, P + 3.15, z1, z1 + 0.05); put(sign('CENTRAL LIBRARY', 4.6, 0.36, { fg: '#e8d9b0' }), xc, P + 2.93, z1 + 0.06, 0)
+    for (let q = 0; q < 5; q++) k.box('black', xc - 6.5, xc + 6.5, 0, P - q * 0.15, z1 + 1.3 + q * 0.38 - 0.38, z1 + 1.3 + q * 0.38)
+    k.box('black', xc - 6.5, xc + 6.5, 0, P, z1 - 0.3, z1 + 0.95)
+    lamps.push({ x: xc, y: 3.6, z: z1 + 2.4, color: 0xffe2b8, power: 18, always: false })
+    for (const [a, b] of [[tower + 1, xc - 7], [xc + 7, x1 - 1]]) { k.box('steps', a, b, 0, 0.5, z1 + 0.05, z1 + 1.2, true); k.box('soil', a + 0.1, b - 0.1, 0.5, 0.52, z1 + 0.1, z1 + 1.1); for (let x = a + 0.8; x < b; x += 1.7) trees.push({ kind: 'bush', x, z: z1 + 0.65, s: 0.6 + Math.abs((x * 1.7) % 0.3), r: x }) }
+
+    // Inside: white polished tiles, wood counter, stacks, long reading tables
+    k.zone = 'library-in'
+    const f = P, top = P + 3.8, i0 = tower + 0.2, i1 = x1 - 0.3, j0 = z0 + 0.3, j1 = z1 - 0.3
+    k.box('tile', i0, i1, 0, f, j0, j1); k.box('ceiling', i0, i1, top, top + 0.15, j0, j1, false, true)
+    k.wall('z', 'room', j0, j1, f, top, i0 - 0.15, i0); k.slab('x', 'room', i0, i1, f, top, j0, j0 + 0.04); k.slab('z', 'room', j0, j1, f, top, i1, i1 - 0.04)
+    for (const x of [-62, -51, -40, -30]) for (const z of [-167, -177]) { k.box('room', x - 0.3, x + 0.3, f, top, z - 0.3, z + 0.3, true); k.box('panel', x - 0.33, x + 0.33, f, f + 1.2, z - 0.33, z + 0.33) }
+    for (const z of [-167, -177]) k.box('ceiling', i0, i1, top - 0.45, top, z - 0.2, z + 0.2, false, true)
+    // Counter by the door
+    k.box('counter', -60, -54.5, f, f + 1.05, -165.6, -164.9, true); k.box('panel', -60.1, -54.4, f + 0.2, f + 0.85, -164.9, -164.86); k.box('greytop', -60.2, -54.3, f + 1.05, f + 1.1, -165.8, -164.75)
+    k.box('panel', -62.5, -54, f + 2.5, top, -166.9, -166.7); k.box('trim', -62.5, -54, f + 2.4, f + 2.5, -166.92, -166.68); k.box('clear', -62.5, -54, f, f + 2.4, -166.82, -166.78, true)
+    put(sign('ISSUE COUNTER', 3, 0.34, { fg: '#f5efe2' }), -57.3, f + 2.95, -166.68, 0)
+    // Stacks
+    for (let q = 0; q < 9; q++) {
+      const x = -31 - q * 3
+      if (Math.abs(x + 40) < 0.6 || Math.abs(x + 51) < 0.6) continue
+      k.box('books', x - 0.28, x + 0.28, f + 0.08, f + 2.05, -187, -181, true); k.box('panel', x - 0.36, x + 0.36, f, f + 2.25, -181, -180.93); k.box('panel', x - 0.36, x + 0.36, f, f + 2.25, -187.07, -187); k.box('greytop', x - 0.32, x + 0.32, f + 2.05, f + 2.1, -187, -181)
+      put(sign(String(q + 1), 0.34, 0.34, { bg: '#f6f6f2', fg: '#222', font: 'Arial' }), x, f + 1.95, -180.92, 0)
+    }
+    for (let x = i0 + 0.5; x < -60; x += 2.2) { k.box('books', x, x + 2, f + 0.1, f + 1.9, j0 + 0.05, j0 + 0.4, true) }
+    const seat = (x: number, z: number, r: number, c: string) => { const s = Math.sin(r), q = Math.cos(r); k.box(c, x - 0.23, x + 0.23, f + 0.42, f + 0.5, z - 0.23, z + 0.23); k.box(c, x - 0.22 - s * 0.24, x + 0.22 - s * 0.24, f + 0.58, f + 0.98, z - 0.04 - q * 0.24, z + 0.04 - q * 0.24); for (const [dx, dz] of [[-0.2, -0.2], [0.2, -0.2], [-0.2, 0.2], [0.2, 0.2]]) k.box('black', x + dx - 0.015, x + dx + 0.015, f, f + 0.42, z + dz - 0.015, z + dz + 0.015) }
+    for (const z of [-170.2, -174])
+      for (const x of [-66, -57, -46, -35.5]) {
+        k.box('greytop', x - 1.8, x + 1.8, f + 0.74, f + 0.79, z - 0.6, z + 0.6); for (const s of [-1, 1]) { k.box('counter', x + s * 1.7 - 0.05, x + s * 1.7 + 0.05, f, f + 0.74, z - 0.55, z + 0.55); for (const d of [-0.3, 0, 0.3]) k.box('greytop', x + s * 1.7 - 0.055, x + s * 1.7 + 0.055, f + 0.12, f + 0.6, z + d - 0.05, z + d + 0.05) }
+        k.solid(x - 1.8, x + 1.8, f, f + 0.8, z - 0.6, z + 0.6)
+        for (const d of [-1.2, -0.4, 0.4, 1.2]) { seat(x + d, z + 0.95, Math.PI, 'tealseat'); seat(x + d, z - 0.95, 0, 'tealseat') }
+      }
+    for (let q = 0; q < 7; q++) seat(-46.5 + q * 0.62 + 4, j1 - 0.6, Math.PI, 'blueseat')
+    for (const x of [-64.5, -56, -45.5, -34.5]) for (const z of [-163, -172, -182]) { k.box('tube', x - 0.7, x + 0.7, top - 0.1, top - 0.05, z - 0.06, z + 0.06, false, true); prop('ceiling_fan', x + 2.4, z - 1.6, 0.9, x, top - 0.72) }
+    for (const x of [-60, -46, -33]) for (const z of [-164, -174, -184]) room(x, top - 0.5, z, 17, 0xf6f8ff)
+  }
+
+  // ------------------------------------------------------------------ Red-brown hall: badminton and fitness centre
+  k.zone = 'gym'
+  {
+    const [x0, x1, z0] = gym, z1 = frontK, T = 12, xc = (x0 + x1) / 2, g0 = x0 + 5.5, g1 = x1 - 9
+    const door: Hole = { a0: xc - 1.8, a1: xc + 1.8, y0: 0, y1: 2.8 }
+    k.wall('x', 'cream', x0, x1, 0, T, z1, z1 - 0.3, [door])
+    k.box('maroon', x0, x1, T, T + 0.35, z1 - 0.3, z1 + 0.6); k.box('redbrown', x0 - 0.05, x1 + 0.05, T - 0.35, T, z1, z1 + 0.35)
+    const n = 5, s = (g1 - g0) / n
+    for (let b = 0; b < n; b++) {
+      const a = g0 + b * s, y0 = 6.2, y1 = T - 0.35, d = z1 + 0.1, c = (y1 - y0) / 2, w = (s - 0.5) / 3
+      const cell = (mat: string, i: number, j: number, h = 1) => k.box(mat, a + 0.25 + i * w, a + 0.25 + (i + 1) * w, y0 + j * c, y0 + (j + h) * c, z1, d)
+      cell('redbrown', 0, 1); cell('rubyred', 0, 0); cell('ochre', 1, 1); cell('blueglass', 1, 0); cell('blueglass', 2, 1); cell('green', 2, 0)
+      for (let y = y0 + 0.5; y < y1; y += 0.55) k.box('charcoal', a + 0.25, a + s - 0.25, y, y + 0.03, d, d + 0.01)
+      k.box('white', a - 0.14, a + 0.14, y0, y1, z1, z1 + 0.5); k.box('white', a - 0.2, a + 0.2, 0, 5.2, z1 + 2.3, z1 + 2.7, true)
+    }
+    k.box('white', g1 - 0.14, g1 + 0.14, 6.2, T - 0.35, z1, z1 + 0.5)
+    // Rounded band framing the open gallery
+    k.box('redbrown', g0 - 1.2, g1 + 1.2, 5.2, 6.2, z1, z1 + 2.9, false, true); for (const x of [g0 - 1.2, g1 + 0.2]) k.box('redbrown', x, x + 1, 0, 5.4, z1, z1 + 2.9, true)
+    k.box('white', g0 - 0.2, g1 + 0.2, 2.9, 3.9, z1 + 2.4, z1 + 2.6); k.box('concrete', g0 - 0.2, g1 + 0.2, 2.8, 2.95, z1, z1 + 2.6, false, true)
+    for (let b = 0; b < n; b++) { const a = g0 + (b + 0.5) * s; if (Math.abs(a - xc) > 3) window('x', z1 + 0.18, 1, a, 0.9, 3.4, 1.6, { bars: 5 }); window('x', z1 + 0.18, 1, a, 3.6, 3.6, 1.3, { bars: 5 }) }
+    lamps.push({ x: xc, y: 2.5, z: z1 + 1.6, color: 0xffe2b8, power: 12, always: false })
+    put(sign('GYM & BADMINTON', 6, 0.6, {}), xc, 5.7, z1 + 2.92, 0)
+    // Ends with tall blue strips, plain back, shallow curved roof
+    const ends = (c: number, out: number) => { const h: Hole[] = []; for (let b = 0; b < 6; b++) for (const [y, hh] of [[1, 2.6], [4.4, 2.8], [8, 2.6]]) h.push(window('z', c, out, z0 + 4 + b * 4.4, y, 1.3, hh, { glass: 'blueglass', bars: 2, surround: 'white' })); k.wall('z', 'grey', z0, z1, 0, T, c, c - out * 0.3, h) }
+    ends(x0, -1); ends(x1, 1); k.wall('x', 'grey', x0, x1, 0, T, z0, z0 + 0.3, [])
+    const seg = 14, arc = (q: number) => T + 0.3 + Math.sin((q / seg) * Math.PI) * 2.6, zz = (q: number) => z1 + 0.7 + (q / seg) * (z0 - 0.4 - z1 - 0.7)
+    for (let q = 0; q < seg; q++) {
+      k.quad('roof', [x0 - 0.5, arc(q), zz(q)], [x1 + 0.5, arc(q), zz(q)], [x1 + 0.5, arc(q + 1), zz(q + 1)], [x0 - 0.5, arc(q + 1), zz(q + 1)])
+      k.quad('dark', [x0, arc(q + 1) - 0.12, zz(q + 1)], [x1, arc(q + 1) - 0.12, zz(q + 1)], [x1, arc(q) - 0.12, zz(q)], [x0, arc(q) - 0.12, zz(q)])
+      for (const [x, o] of [[x0, -1], [x1, 1]]) o < 0 ? k.quad('grey', [x, T, zz(q + 1)], [x, T, zz(q)], [x, arc(q), zz(q)], [x, arc(q + 1), zz(q + 1)]) : k.quad('grey', [x, T, zz(q)], [x, T, zz(q + 1)], [x, arc(q + 1), zz(q + 1)], [x, arc(q), zz(q)])
+    }
+
+    // Hall: four green courts on wood, blue walls, orange ends, bleachers, two balconies
+    k.zone = 'gym-in'
+    const i0 = x0 + 0.3, i1 = x1 - 0.3, j0 = z0 + 0.3, j1 = z1 - 0.3, div = -168.4
+    k.box('wood', i0, i1, 0, 0.02, j0, div)
+    k.slab('x', 'skyblue', i0, i1, 0, T, j0, j0 + 0.05); k.slab('z', 'orange', j0, div, 0, T + 2.6, i0, i0 + 0.05); k.slab('z', 'orange', j0, div, 0, T + 2.6, i1, i1 - 0.05)
+    for (const [x, o] of [[i0 + 0.05, 1], [i1 - 0.05, -1]]) for (const y of [7.6, 9.6]) for (let z = j0 + 3; z < div - 2; z += 4) k.slab('z', 'tube', z, z + 1.6, y, y + 0.7, x, x + o * 0.02)
+    for (let q = 0; q < 8; q++) k.box('wood', i1 - 0.7 * (8 - q) , i1 - 0.7 * (7 - q), 0, 0.4 * (q + 1), j0 + 3, div - 2.4)
+    k.solid(i1 - 5.6, i1, 0, 3, j0 + 3, div - 2.4)
+    for (let q = 0; q < 4; q++) {
+      const cx = -126 + q * 9.4, cz = -179
+      k.box('courtgreen', cx - 4.1, cx + 4.1, 0.02, 0.035, cz - 8.2, cz + 8.2)
+      const ln = (a: number, b: number, c: number, d: number) => k.box('trim', cx + a, cx + b, 0.035, 0.04, cz + c, cz + d)
+      for (const x of [-3.05, -2.59, 2.55, 3.01]) ln(x, x + 0.04, -6.7, 6.7)
+      for (const z of [-6.7, -5.94, -1.98, 1.94, 5.9, 6.66]) ln(-3.05, 3.05, z, z + 0.04)
+      ln(-0.02, 0.02, -6.7, -1.98); ln(-0.02, 0.02, 1.98, 6.7)
+      for (const x of [-3.15, 3.15]) { k.cylinder('yellow', cx + x, cz, 0, 1.55, 0.04, 0.04, 10, true); k.box('yellow', cx + x - 0.2, cx + x + 0.2, 0, 0.22, cz - 0.3, cz + 0.3) }
+      k.box('trim', cx - 3.1, cx + 3.1, 1.48, 1.55, cz - 0.01, cz + 0.01)
+      k.box('tube', cx - 0.12, cx + 0.12, 10.4, 10.5, cz - 7, cz + 7, false, true)
+      room(cx, 8, cz, 90, 0xf3f7ff)
+    }
+    // Fitness centre behind glass under the balconies
+    const zd = div
+    k.wall('x', 'skyblue', i0, i1, 0, 3, zd - 0.1, zd + 0.1, [{ a0: i0 + 3, a1: xc - 1.6, y0: 1, y1: 2.6 }, { a0: xc - 1.6, a1: xc + 1.6, y0: 0, y1: 2.6 }, { a0: xc + 1.6, a1: i1 - 3, y0: 1, y1: 2.6 }])
+    k.box('clear', i0 + 3, xc - 1.6, 1, 2.6, zd - 0.02, zd + 0.02); k.box('clear', xc + 1.6, i1 - 3, 1, 2.6, zd - 0.02, zd + 0.02)
+    k.wall('x', 'skyblue', i0, i1, 3, T, zd - 0.1, zd + 0.1, [], false)
+    for (const y of [3, 6.4]) { k.box('skyblue', i0, i1, y, y + 0.3, zd - 1.7, zd, false, true); for (const h of [0.55, 0.8, 1.05, 1.3]) k.box('steel', i0, i1, y + h, y + h + 0.03, zd - 1.66, zd - 1.63); for (let x = i0; x < i1; x += 2) k.box('steel', x, x + 0.04, y + 0.3, y + 1.33, zd - 1.67, zd - 1.62); for (let x = i0 + 5; x < i1; x += 9) k.box('trim', x, x + 1.1, y + 0.3, y + 2.4, zd - 0.13, zd - 0.1) }
+    put(sign('STUDENT ACTIVITY CENTRE', 4.4, 0.4, { bg: '#e9e6de', fg: '#333' }), xc, 5.8, zd - 0.14, Math.PI)
+    k.box('darkwood', i0, i1, 0, 0.02, zd, j1); k.box('ceiling', i0, i1, 2.95, 3, zd, j1, false, true); k.slab('x', 'orange', i0, i1, 0, 2.95, j1, j1 - 0.04); k.wall('z', 'skyblue', zd, j1, 0, 2.95, i0, i0 + 0.06); k.wall('z', 'skyblue', zd, j1, 0, 2.95, i1 - 0.06, i1)
+    k.box('turf', i0, i0 + 8, 0.02, 0.03, zd, j1)
+    for (let x = i0 + 1.5; x < i1 - 4; x += 5.2) if (Math.abs(x + 1.2 - xc) > 3.2) { k.box('charcoal', x - 0.05, x + 2.45, 0.35, 2.45, j1 - 0.07, j1 - 0.045); k.box('mirror', x, x + 2.4, 0.4, 2.4, j1 - 0.09, j1 - 0.07) }
+    // Treadmills face the courts
+    for (let q = 0; q < 4; q++) { const x = -96 + q * 1.7, z = -166.6; k.box('black', x - 0.42, x + 0.42, 0.02, 0.2, z - 0.95, z + 0.95); k.box('rubber', x - 0.27, x + 0.27, 0.2, 0.215, z - 0.85, z + 0.85); for (const s2 of [-1, 1]) k.box('charcoal', x + s2 * 0.38 - 0.03, x + s2 * 0.38 + 0.03, 0.2, 1.25, z - 0.85, z - 0.78); k.box('black', x - 0.42, x + 0.42, 1.2, 1.32, z - 0.98, z - 0.72); k.box('blueglass', x - 0.2, x + 0.2, 1.32, 1.52, z - 0.9, z - 0.87) }
+    // Racks, cable tower, dumbbells
+    for (const x of [-124, -120.5, -117]) { for (const s2 of [-1, 1]) for (const z of [-160.4, -159.4]) k.box('black', x + s2 * 0.7 - 0.04, x + s2 * 0.7 + 0.04, 0, 2.2, z - 0.04, z + 0.04, true); k.box('black', x - 0.74, x + 0.74, 2.14, 2.22, -160.44, -160.36); k.box('black', x - 0.74, x + 0.74, 2.14, 2.22, -159.44, -159.36) }
+    k.box('charcoal', -103.6, -102.4, 0, 2.25, -160.2, -159.2, true); k.box('steel', -103.4, -102.6, 0.3, 1.6, -160.24, -160.2)
+    k.box('black', -114.4, -110.8, 0.5, 0.56, -159.3, -158.8); k.box('black', -114.4, -110.8, 0.95, 1.01, -159.15, -158.7); k.solid(-114.4, -110.8, 0, 1, -159.4, -158.6)
+    for (let q = 0; q < 10; q++) for (const [y, z] of [[0.64, -159.05], [1.09, -158.95]]) { const x = -114.2 + q * 0.36; k.box('steel', x + 0.03, x + 0.07, y - 0.02, y + 0.02, z - 0.16, z + 0.16); for (const s2 of [-1, 1]) k.box(q % 3 ? 'black' : 'maroon', x, x + 0.1, y - 0.07, y + 0.07, z + s2 * 0.15 - 0.05, z + s2 * 0.15 + 0.05) }
+    for (const x of [-125, -114, -103, -92]) { room(x, 2.6, -163.5, 14, 0xffe9d0); k.box('lamp', x - 0.15, x + 0.15, 2.93, 2.95, -163.65, -163.35, false, true) }
+  }
+
+  // ------------------------------------------------------------------ Canteen
+  k.zone = 'canteen'
+  {
+    const [x0, x1, z0, z1] = canteen, T = 4.4, xc = (x0 + x1) / 2
+    const hs = (skip: boolean): Hole[] => [-9, -5.6, 5.6, 9].map((d) => ({ a0: xc + d - 1, a1: xc + d + 1, y0: 1, y1: 2.5 })).concat(skip ? [] : [{ a0: xc - 1.6, a1: xc + 1.6, y0: 0, y1: 2.6 }])
+    k.wall('x', 'white', x0, x1, 0, T, z1, z1 - 0.25, hs(false)); k.wall('x', 'white', x0, x1, 0, T, z0, z0 + 0.25, [])
+    const sideHoles = [-8, -4, 0, 4, 8].map((d) => ({ a0: (z0 + z1) / 2 + d - 1, a1: (z0 + z1) / 2 + d + 1, y0: 1, y1: 2.5 }))
+    k.wall('z', 'white', z0, z1, 0, T, x0, x0 + 0.25, sideHoles); k.wall('z', 'white', z0, z1, 0, T, x1 - 0.25, x1, sideHoles)
+    for (const d of [-9, -5.6, 5.6, 9]) for (const q of [-1, -0.33, 0.33, 1]) k.box('frame', xc + d + q * 0.97 - 0.03, xc + d + q * 0.97 + 0.03, 1, 2.5, z1 - 0.15, z1 - 0.1)
+    k.box('sage', x0, x1, 0, 1, z1, z1 + 0.01); k.box('redroof', x0 - 0.8, x1 + 0.8, T, T + 0.2, z0 - 0.8, z1 + 2.2, false, true)
+    for (const x of [x0 + 0.4, xc - 3, xc + 3, x1 - 0.4]) k.cylinder('white', x, z1 + 1.8, 0, T, 0.16, 0.16, 14, true)
+    put(sign('CMRTC CANTEEN', 6, 0.7, { bg: '#9b1f2a' }), xc, 3.45, z1 + 0.03, 0)
+    lamps.push({ x: xc, y: 3.6, z: z1 + 1, color: 0xffe2b8, power: 14, always: false })
+    k.zone = 'canteen-in'
+    k.box('browntile', x0 + 0.25, x1 - 0.25, 0, 0.02, z0 + 0.25, z1)
+    for (const x of [x0 + 0.26, x1 - 0.27]) k.box('sage', x, x + 0.01, 0, 1, z0, z1)
+    for (let z = z0 + 3; z < z1; z += 4) { k.box('charcoal', x0, x1, T - 0.5, T - 0.4, z - 0.04, z + 0.04, false, true); k.box('charcoal', x0, x1, T - 0.08, T, z - 0.04, z + 0.04, false, true); for (let x = x0; x < x1 - 1; x += 1.5) k.box('charcoal', x, x + 0.05, T - 0.45, T, z - 0.03, z + 0.03) }
+    for (const x of [xc - 5, xc + 5]) for (const z of [-213, -221]) { k.cylinder('white', x, z, 1, T, 0.22, 0.22, 16); k.cylinder('sage', x, z, 0, 1, 0.23, 0.23, 16, true) }
+    // Tiled counter and menu
+    k.box('whitetile', xc - 6, xc + 6, 0, 1.05, -227.4, -226.7, true); k.box('steel', xc - 6.1, xc + 6.1, 1.05, 1.1, -227.6, -226.5); k.box('white', xc - 6, xc + 6, 2.3, T, -227.4, -227.1); for (const x of [xc - 6, xc, xc + 5.8]) k.box('white', x, x + 0.2, 1.1, 2.3, -227.4, -227.1)
+    const menu = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 1.5), new THREE.MeshStandardMaterial({ roughness: 0.6, map: canvasTexture(1024, 334, (c, w, h) => {
+      c.fillStyle = '#f7f4ea'; c.fillRect(0, 0, w, h); c.fillStyle = '#b3202c'; c.fillRect(0, 0, w, 64); c.fillStyle = '#fff'; c.font = '700 44px Arial'; c.textAlign = 'center'; c.fillText('TODAY', w / 2, 48)
+      c.fillStyle = '#2a2420'; c.font = '600 46px Arial'
+      ;[['Samosa', '5'], ['Chai', '3'], ['Dosa', '12'], ['Biryani', '25']].forEach(([a, b], q) => { const x = q % 2 ? w / 2 + 40 : 50, y = 150 + Math.floor(q / 2) * 105; c.textAlign = 'left'; c.fillText(a, x, y); c.textAlign = 'right'; c.fillText(b + ' tokens', x + w / 2 - 90, y) })
+    }) }))
+    put(menu, xc, 3.35, -227.08, 0)
+    for (const x of [xc - 8, xc - 2.4, xc + 2.4, xc + 8]) {
+      const a = -224, b = -210.5
+      k.box('steel', x - 0.4, x + 0.4, 0.74, 0.78, a, b); k.solid(x - 0.4, x + 0.4, 0, 0.8, a, b)
+      for (let z = a + 0.4; z < b; z += 2.9) for (const s of [-1, 1]) k.box('black', x + s * 0.33 - 0.025, x + s * 0.33 + 0.025, 0, 0.74, z, z + 0.05)
+      for (let z = a + 0.8; z < b - 0.2; z += 1.2) for (const s of [-1, 1]) { k.cylinder('steel', x + s * 0.8, z, 0.44, 0.48, 0.18, 0.18, 14); k.box('black', x + s * 0.8 - 0.02, x + s * 0.8 + 0.02, 0, 0.44, z - 0.02, z + 0.02); k.box('black', Math.min(x + s * 0.33, x + s * 0.8), Math.max(x + s * 0.33, x + s * 0.8), 0.12, 0.16, z - 0.02, z + 0.02) }
+      room(x, 3.6, -217, 14)
+    }
+    for (const z of [-213, -220]) for (const x of [xc - 5, xc, xc + 5]) { k.box('tube', x - 0.6, x + 0.6, T - 0.62, T - 0.57, z - 0.05, z + 0.05, false, true) }
+  }
+
+  // ------------------------------------------------------------------ Hostel, shed and neighbours (outside only)
+  k.zone = 'far'
+  {
+    const [x0, x1, , z1] = hostel, T = 14
+    k.box('pale', x0, x1, 0, T, hostel[2], z1); k.box('white', x0 - 0.4, x1 + 0.4, T, T + 0.5, hostel[2], z1 + 0.4)
+    for (let x = x0 + 3; x < x1 - 1; x += 4) for (let f = 0; f < 4; f++) window('x', z1 + 0.17, 1, x, f * 3.4 + 1.1, 1.6, 1.4, { surround: 'white', ledge: true })
+    for (let x = x0 + 5; x < x1; x += 12) k.box('teal', x - 0.8, x + 0.8, 0, T, z1, z1 + 0.05)
+    put(sign('CMR GIRLS HOSTEL', 9, 1.1, { bg: '#f4efe4', fg: '#a3222d', font: 'Arial' }), (x0 + x1) / 2, 11, z1 + 0.3, 0)
+    const [a0, a1, b0, b1] = shed
+    k.box('cream', a0, a1, 0, 3.6, b0, b1, true); k.gable('redroof', 'cream', a0 - 0.8, a1 + 0.8, b0 - 0.6, b1 + 0.6, 3.6, 2, 'z')
+    for (let z = b0 + 3; z < b1; z += 4.5) window('z', a1 + 0.17, 1, z, 1, 1.6, 1.3, { surround: 'white' })
+    // Low houses to the south-west, warehouses to the west
+    const hue = ['cream', 'pale', 'white', 'peach', 'grey', 'skyblue']
+    let seed = 7
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
+    for (let q = 0; q < 90; q++) {
+      const x = 74 + rnd() * 90, z = -100 - rnd() * 190, w = 8 + rnd() * 6, d = 8 + rnd() * 6, h = 3.4 * (1 + Math.floor(rnd() * 3)), mat = hue[Math.floor(rnd() * hue.length)]
+      k.box(mat, x, x + w, 0, h, z, z + d); k.box('white', x - 0.2, x + w + 0.2, h, h + 0.7, z - 0.2, z + d + 0.2)
+      for (let y = 1; y < h; y += 3.4) for (let v = z + 1.5; v < z + d - 1; v += 3) k.box(rnd() < 0.35 ? 'litglass' : 'glass', x - 0.03, x, y, y + 1.2, v, v + 1.2)
+    }
+    for (const [x, z, w, d] of [[95, -60, 50, 70], [150, -30, 40, 60], [110, 40, 60, 40]]) { k.box('grey', x, x + w, 0, 8, z, z + d); k.gable('roof', 'grey', x - 1, x + w + 1, z - 1, z + d + 1, 8, 3, 'z') }
+    // Road outside the gate
+    flat('charcoal', -260, 260, 42, 52, 0.02); for (let x = -250; x < 250; x += 9) flat('trim', x, x + 4, 46.9, 47.1, 0.03)
+    for (const x of [-9.4, 9.4]) { bed(x - 0.9, x + 0.9, 6, 38) } bed(-0.6, 0.6, 8, 38)
+    for (let z = 8; z < 38; z += 2.4) for (const x of [-9.4, 0, 9.4]) trees.push({ kind: 'bush', x, z, s: 0.75, r: z + x })
+  }
+
+  // ------------------------------------------------------------------ Planting
+  let seed = 41
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
+  // Nothing grows through a roof
+  const covered = [...wings.map((w) => w.rect), library, gym, canteen, hostel, shed]
+  const tree = (x: number, z: number, s = 1, solid = true) => { if (covered.some((r) => inside(r, x, z, 2.6))) return; trees.push({ kind: rnd() < 0.55 ? 'tree-a' : 'tree-b', x, z, s: s * (0.85 + rnd() * 0.35), r: rnd() * 6 }); if (solid) k.solid(x - 0.25, x + 0.25, -1, 6, z - 0.25, z + 0.25) }
+  for (const z of [-9, -17, -24, -33, -41, -52, -61, -93, -103, -114, -125, -133, -143]) tree(-11.6 + rnd() * 1.4 - 0.7, z + rnd() * 2, 0.9)
+  for (const [x, z] of [[-16, -5], [-30, -6], [-44, -5], [-58, -6], [-74, -5], [-92, -6], [-108, -5], [-126, -6], [-143, -8], [18, -141], [26, -146], [34, -142], [44, -147], [55, -142], [22, -158], [36, -162], [50, -158], [26, -176], [44, -180], [56, -172], [20, -198], [38, -204], [54, -214], [16, -222], [30, -226], [-14, -168], [-14, -182], [-60, -197], [-75, -198], [-92, -198], [-110, -198], [-130, -198], [-140, -170], [-146, -186], [-30, -156.2], [-68, -156.3], [-90, -156.3], [-124, -156.3], [-152, -60], [-156, -84], [-150, -96], [-158, -30], [-150, -155], [-160, -165]]) tree(x, z)
+  for (let q = 0; q < 70; q++) { const a = rnd() * Math.PI * 2, r = 1 + rnd() * 0.9, x = -50 + Math.cos(a) * 150 * r, z = -118 + Math.sin(a) * 165 * r; if ((x < -172 || x > 72 || z > 56 || z < -270) && !(z > 38 && z < 56)) tree(x, z, 1.15, false) }
+  for (let z = -10; z > -132; z -= 7) trees.push({ kind: 'palm', x: 63.6, z, s: 0.95 + rnd() * 0.3, r: rnd() * 6 })
+  for (const x of [18, 25, 33, 42, 51, 58]) trees.push({ kind: 'palm', x, z: -137.4, s: 1 + rnd() * 0.3, r: rnd() * 6 })
+  for (const [x, z] of [[8.4, -50.6], [8.4, -91.4], [-10, -72], [-10, -80]]) trees.push({ kind: 'palm', x, z, s: 0.8, r: x + z })
+
+  // ------------------------------------------------------------------ Courts and markings on the ground
+  k.zone = 'ground'
+  const group = new THREE.Group()
+  const decal = (x: number, z: number, w: number, l: number, draw: (c: CanvasRenderingContext2D, px: (v: number) => number) => void, rough = 0.85) => {
+    const s = Math.min(48, 1536 / Math.max(w, l)), map = canvasTexture(Math.round(w * s), Math.round(l * s), (c) => { c.lineWidth = 0.07 * s; c.strokeStyle = '#f4f3ee'; draw(c, (v) => v * s) })
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(w, l), new THREE.MeshStandardMaterial({ map, transparent: true, roughness: rough, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, depthWrite: false }))
+    p.rotation.x = -Math.PI / 2; p.position.set(x, heightAt(x, z) + 0.02, z); p.receiveShadow = true; group.add(p)
+  }
+  const worn = (c: CanvasRenderingContext2D, w: number, h: number, n: number, tone: string) => { for (let q = 0; q < n; q++) { c.fillStyle = tone; c.beginPath(); c.ellipse(rnd() * w, rnd() * h, 2 + rnd() * 26, 1 + rnd() * 9, rnd() * 3, 0, 7); c.fill() } }
+  const W = court.w + 2, Lc = court.l + 2.4
+  decal(court.x, court.z, W, Lc, (c, px) => {
+    c.fillStyle = '#93414b'; c.fillRect(0, 0, px(W), px(Lc)); c.translate(px(1), px(1.2)); c.fillStyle = '#2c6153'; c.fillRect(0, 0, px(15), px(26)); c.strokeRect(0, 0, px(15), px(26))
+    c.fillStyle = '#28407c'; c.beginPath(); c.arc(px(7.5), px(13), px(1.8), 0, 7); c.fill(); c.stroke(); c.beginPath(); c.moveTo(0, px(13)); c.lineTo(px(15), px(13)); c.stroke()
+    for (const e of [0, 1]) { c.save(); if (e) { c.translate(px(15), px(26)); c.rotate(Math.PI) } c.fillStyle = '#28407c'; c.beginPath(); c.arc(px(7.5), px(5.8), px(1.8), 0, Math.PI); c.fill(); c.stroke(); c.fillStyle = '#93414b'; c.fillRect(px(5.05), 0, px(4.9), px(5.8)); c.strokeRect(px(5.05), 0, px(4.9), px(5.8)); c.beginPath(); c.arc(px(7.5), px(1.58), px(1.25), 0, Math.PI); c.stroke(); c.beginPath(); c.moveTo(px(0.9), 0); c.lineTo(px(0.9), px(2.99)); c.arc(px(7.5), px(1.58), px(6.75), Math.PI - 0.21, 0.21, true); c.lineTo(px(14.1), 0); c.stroke(); c.restore() }
+    worn(c, px(15), px(26), 90, 'rgba(210,190,165,.07)')
+  }, 0.7)
+  const clay = (x: number, z: number, w: number, l: number, paint: boolean, lines: (c: CanvasRenderingContext2D, px: (v: number) => number) => void) => decal(x, z, w + 2, l + 2, (c, px) => {
+    if (paint) { const g = c.createLinearGradient(0, 0, 0, px(l + 2)); g.addColorStop(0, 'rgba(176,84,58,.0)'); g.addColorStop(0.08, 'rgba(176,84,58,.92)'); g.addColorStop(0.92, 'rgba(176,84,58,.92)'); g.addColorStop(1, 'rgba(176,84,58,0)'); c.fillStyle = g; c.fillRect(px(0.4), 0, px(w + 1.2), px(l + 2)); worn(c, px(w), px(l), 60, 'rgba(196,150,112,.22)') }
+    c.translate(px(1), px(1)); c.strokeRect(0, 0, px(w), px(l)); lines(c, px)
+  })
+  const h = (c: CanvasRenderingContext2D, px: (v: number) => number, w: number, ...ys: number[]) => ys.forEach((y) => { c.beginPath(); c.moveTo(0, px(y)); c.lineTo(px(w), px(y)); c.stroke() })
+  clay(-55, -139.5, 9, 18, true, (c, px) => h(c, px, 9, 6, 9, 12)); clay(-70, -139.5, 9, 18, true, (c, px) => h(c, px, 9, 6, 9, 12)); clay(-85, -139.5, 10, 16, false, (c, px) => h(c, px, 10, 8))
+  clay(-104, -140, 20, 15, true, (c, px) => { for (let x = 2; x < 20; x += 2) { c.beginPath(); c.moveTo(px(x), 0); c.lineTo(px(x), px(15)); c.stroke() } h(c, px, 20, 7.5) })
+  clay(-31, -112, 9, 7.5, true, (c, px) => { for (const x of [0.7, 2.4, 4.5, 6.6, 8.3]) { c.beginPath(); c.moveTo(px(x), 0); c.lineTo(px(x), px(7.5)); c.stroke() } })
+  decal(pitch.x, pitch.z, 26, 40, (c, px) => { const g = c.createRadialGradient(px(13), px(20), px(3), px(13), px(20), px(13)); g.addColorStop(0, 'rgba(176,96,66,.6)'); g.addColorStop(1, 'rgba(176,96,66,0)'); c.fillStyle = g; c.fillRect(0, 0, px(26), px(40)) })
+  decal(pitch.x, pitch.z, 5, 24, (c, px) => { c.fillStyle = '#6e6a5e'; c.fillRect(px(0.98), px(0.8), px(3.05), px(22.4)); worn(c, px(5), px(24), 160, 'rgba(180,160,130,.12)'); for (const s of [0, 1]) { c.save(); if (s) { c.translate(0, px(24)); c.scale(1, -1) } h(c, px, 0); c.beginPath(); c.moveTo(px(0.4), px(3.16)); c.lineTo(px(4.6), px(3.16)); c.moveTo(px(1.18), px(1.94)); c.lineTo(px(3.82), px(1.94)); c.stroke(); c.restore() } })
+  const G = (x: number, z: number) => heightAt(x, z)
+  for (const s of [-1, 1]) {
+    const z = pitch.z + s * (pitch.length / 2), y = G(pitch.x, z)
+    for (const d of [-0.115, 0, 0.115]) k.cylinder('wood', pitch.x + d, z, y, y + 0.71, 0.019, 0.019, 8)
+    // Hoops
+    const hz = court.z + s * (court.l / 2 - 1.2), hy = G(court.x, court.z), post = court.z + s * (court.l / 2 + 0.9)
+    k.box('yellow', court.x - 0.1, court.x + 0.1, hy, hy + 3.6, post - 0.1, post + 0.1, true); k.box('yellow', court.x - 0.06, court.x + 0.06, hy + 3.3, hy + 3.42, Math.min(post, hz), Math.max(post, hz))
+    k.box('trim', court.x - 0.9, court.x + 0.9, hy + 2.9, hy + 3.95, hz - 0.025, hz + 0.025, false, true)
+    for (const [a, b, c, d] of [[-0.3, 0.3, 3.5, 3.55], [-0.3, 0.3, 3.05, 3.1], [-0.3, -0.25, 3.05, 3.55], [0.25, 0.3, 3.05, 3.55]]) k.box('maroon', court.x + a, court.x + b, hy + c, hy + d, hz - s * 0.03 - 0.005, hz - s * 0.03 + 0.005)
+    const ring = new THREE.TorusGeometry(0.23, 0.018, 8, 24); ring.rotateX(Math.PI / 2); k.geometry('orange', ring, new THREE.Matrix4().makeTranslation(court.x, hy + 3.05, hz - s * 0.42))
+  }
+  const net = (x: number, z: number, w: number, y: number, hh: number, ry: number) => { const t = canvasTexture(256, 64, (c, a, b) => { c.strokeStyle = 'rgba(245,245,245,.9)'; for (let q = 0; q <= a; q += 8) { c.beginPath(); c.moveTo(q, 0); c.lineTo(q, b); c.stroke() } for (let q = 0; q <= b; q += 8) { c.beginPath(); c.moveTo(0, q); c.lineTo(a, q); c.stroke() } }); const n = new THREE.Mesh(new THREE.PlaneGeometry(w, hh), new THREE.MeshStandardMaterial({ map: t, transparent: true, alphaTest: 0.25, side: THREE.DoubleSide })); n.position.set(x, y + hh / 2, z); n.rotation.y = ry; group.add(n); return n }
+  for (const x of [-55, -70]) { const y = G(x, -139.5); net(x, -139.5, 9.4, y + 1.4, 1, 0); for (const s of [-1, 1]) k.cylinder('steel', x + s * 4.8, -139.5, y, y + 2.5, 0.05, 0.05, 10, true) }
+  for (let q = 0; q < 4; q++) net(-126 + q * 9.4, -179, 6.1, 0.79, 0.76, 0)
+  // Goals and the practice lane in the north-east corner
+  for (const [x, z, r] of [[-130, -30, 0], [-44, -24, 0], [-112, -128, 0]]) { const y = G(x, z); for (const s of [-1.6, 1.6]) { k.cylinder('trim', x + s, z, y, y + 2.1, 0.05, 0.05, 10, true); k.box('maroon', x + s - 0.055, x + s + 0.055, y + 0.5, y + 0.9, z - 0.055, z + 0.055); k.box('maroon', x + s - 0.055, x + s + 0.055, y + 1.3, y + 1.7, z - 0.055, z + 0.055) } k.box('trim', x - 1.65, x + 1.65, y + 2.05, y + 2.15, z - 0.05, z + 0.05); net(x, z + (z < -100 ? -0.9 : 0.9), 3.2, y, 2, r) }
+  for (const x of [-119, -122.6]) { net(x, -29, 20, G(x, -29), 3, Math.PI / 2); for (let z = -39; z <= -19; z += 5) k.cylinder('charcoal', x, z, G(x, z), G(x, z) + 3, 0.04, 0.04, 8, true) }
+
+  // ------------------------------------------------------------------ Terrain
+  {
+    const N = 190, g = new THREE.BufferGeometry(), p: number[] = [], u: number[] = [], w: number[] = [], idx: number[] = []
+    const line = (lo: number, hi: number, far: number) => { const a: number[] = [-far]; for (let q = 0; q <= N; q++) a.push(lo + ((hi - lo) * q) / N); a.push(far); return a }
+    const xs = line(-176, 76, 900), zs = line(-262, 56, 900)
+    for (const z of zs) for (const x of xs) {
+      const inGround = x > ground[0] && x < ground[1] && z > ground[2] && z < ground[3]
+      const y = heightAt(x, z), noise = Math.sin(x * 0.13 + 1.7) * Math.cos(z * 0.11) + Math.sin(x * 0.31 - z * 0.23) * 0.5
+      const middle = Math.max(0, 1 - Math.hypot(x - pitch.x, z - pitch.z) / 34)
+      let green = inGround ? 0.34 + noise * 0.26 - middle * 0.5 : 0.62 + noise * 0.28
+      if (x > 62 || x < -145) green = 0.45 + noise * 0.35
+      p.push(x, y - 0.012, z); u.push(x / 3.2, z / 3.2); w.push(Math.max(0, Math.min(1, green)))
+    }
+    const row = xs.length
+    for (let j = 0; j < zs.length - 1; j++) for (let i = 0; i < row - 1; i++) { const a = j * row + i; idx.push(a, a + row, a + 1, a + 1, a + row, a + row + 1) }
+    g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(u, 2)); g.setAttribute('green', new THREE.Float32BufferAttribute(w, 1)); g.setIndex(idx); g.computeVertexNormals()
+    const t = new THREE.Mesh(g, terrain); t.receiveShadow = true; t.name = 'terrain'; group.add(t)
+  }
+
+  // Doors that open at a level. Each is a glass pair across the entrance.
+  const doors = {
+    library: [k.solid(-53.4, -48.6, PLINTH, PLINTH + 3, frontD - 0.3, frontD, 'door')],
+    gym: [k.solid((gym[0] + gym[1]) / 2 - 1.8, (gym[0] + gym[1]) / 2 + 1.8, 0, 3, frontK - 0.3, frontK, 'door')],
+  }
+  const built = k.build()
+  group.add(built, signs)
+  const interiors = [...wings, { id: 'library', rect: library }, { id: 'gym', rect: gym }, { id: 'canteen', rect: canteen }].map((r) => ({ zone: r.id, rect: r.rect as Rect, mesh: built.children.filter((c) => c.name.startsWith(r.id + '-in|')) }))
+  return { group, boxes: k.boxes, lamps, trees, props, doors, interiors, benches }
+}

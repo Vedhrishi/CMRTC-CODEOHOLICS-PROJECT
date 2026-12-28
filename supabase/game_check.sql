@@ -1,0 +1,219 @@
+-- Rules and cheating checks. Leaves nothing behind: everything is rolled back.
+-- psql "$DATABASE_URL" -f supabase/game_check.sql
+\set ON_ERROR_STOP on
+begin;
+create function pg_temp.act(who int) returns void language sql as $$
+ select set_config('request.jwt.claims',json_build_object('sub',('00000000-0000-4000-8000-00000000000'||who)::uuid,'role','authenticated')::text,true) $$;
+create function pg_temp.fails(command text,message text) returns void language plpgsql as $$
+begin
+ begin execute command;
+ exception when others then
+ if sqlerrm not like message then raise exception 'Expected "%", got "%"',message,sqlerrm;end if;return;
+ end;
+ raise exception 'Should have failed: %',command;
+end $$;
+-- Pretends the last check-in was some seconds ago, then checks in.
+create function pg_temp.beat(who int,ago int,x numeric,z numeric,activity text default null,inputs int default 5,partners uuid[] default '{}') returns jsonb language plpgsql as $$
+begin
+ perform pg_temp.act(who);
+ update game.players set seen=clock_timestamp()-make_interval(secs=>ago),arrives=arrives-make_interval(secs=>ago) where id=auth.uid();
+ return public.game_beat(x,z,activity,inputs,partners);
+end $$;
+create function pg_temp.want(ok boolean,label text) returns void language plpgsql as $$
+begin if ok is not true then raise exception 'FAILED: %',label;end if;raise notice 'ok: %',label;end $$;
+insert into auth.users(id,email,email_confirmed_at) select ('00000000-0000-4000-8000-00000000000'||n)::uuid,'check'||n||'@example.test',case when n<9 then now() end from unnest(array[1,2,3,4,5,9]) n;
+
+do $test$
+declare v jsonb; w jsonb; r text; f regprocedure; key uuid; i int;
+begin
+ -- Access
+ foreach r in array array['anon','authenticated'] loop
+ perform pg_temp.want(not has_schema_privilege(r,'game','USAGE'),r||' cannot open the game tables');
+ for f in select oid::regprocedure from pg_proc where pronamespace='game'::regnamespace loop
+ if has_function_privilege(r,f,'EXECUTE') then raise exception 'Exposed %',f;end if;end loop;
+ end loop;
+ for f in select oid::regprocedure from pg_proc where pronamespace='public'::regnamespace and proname ~ '^game_' loop
+ if has_function_privilege('anon',f,'EXECUTE') then raise exception 'Open to signed-out visitors: %',f;end if;end loop;
+ perform pg_temp.want(not exists(select 1 from pg_class where relnamespace='game'::regnamespace and relkind='r' and not relrowsecurity),'row security on every table');
+ perform set_config('request.jwt.claims','',true);
+ perform pg_temp.fails('select public.game_me()','Sign in first');
+ perform pg_temp.act(9);
+ perform pg_temp.fails('select public.game_me()','Sign in first');
+
+ -- Joining
+ perform pg_temp.act(1);
+ perform pg_temp.want(public.game_me()->'name'='null','new player has no name yet');
+ perform pg_temp.fails('select public.game_beat(0,-5)','Choose a character first');
+ perform public.game_join('Asha','{"hair":1}');
+ perform pg_temp.want(public.game_join('Asha','{"model":"sana","height":1e300}')->'character'='{"model":"sana"}' and public.game_join('Asha','{"model":{"a":1}}')->'character'='{"model":"arjun"}','only known characters are saved');
+ perform pg_temp.act(2);
+ perform pg_temp.fails($q$select public.game_join('asha','{}')$q$,'That name is taken');
+ perform pg_temp.fails($q$select public.game_join('x@y.com','{}')$q$,'Use 3 to 20%');
+ perform pg_temp.fails($q$select public.game_join('Admin','{}')$q$,'That name is reserved');
+ for i in 1..7 loop perform pg_temp.fails(format('select public.game_join(%L,''{}'')',(array['Owner','0wner','The Owner','Adm1n x','Staff','A.s.h.a','Asha CMRTC'])[i]),'That name is %');end loop;
+ for i in 2..5 loop perform pg_temp.act(i);perform public.game_join('Player '||i,'{}');end loop;
+
+ -- Sport: 5 tokens a minute, and only for time really played on the ground
+ perform pg_temp.beat(1,900,-80,-80,'cricket');
+ for i in 1..4 loop v:=pg_temp.beat(1,15,-80,-80,'cricket');end loop;
+ perform pg_temp.want((v->>'tokens')::int=5 and (v->>'points')::int=1 and (v->>'xp')::int=4 and (v->>'energy')::numeric=98,'a minute of cricket pays 5 tokens');
+ for i in 1..30 loop v:=public.game_beat(-80,-80,'cricket',99);end loop;
+ perform pg_temp.want((v->>'tokens')::int=5,'rapid check-ins earn nothing');
+ for i in 1..8 loop v:=pg_temp.beat(1,15,-80,-80,'cricket',0);end loop;
+ perform pg_temp.want((v->>'tokens')::int=5,'idle players earn nothing');
+ v:=pg_temp.beat(1,3600,-80,-80,'cricket');
+ perform pg_temp.want((v->>'tokens')::int=5,'time away earns nothing');
+ for i in 1..10 loop v:=pg_temp.beat(1,10,case i%2 when 0 then -130 else 60 end,-30,'cricket');end loop;
+ perform pg_temp.want((v->>'tokens')::int=5 and (v->>'points')::int=1,'teleporting earns nothing');
+ for i in 1..10 loop v:=pg_temp.beat(1,15,30,-70,'cricket');end loop;
+ perform pg_temp.want((v->>'tokens')::int=5,'cricket inside Block B pays no tokens');
+ for i in 1..10 loop v:=pg_temp.beat(1,15,300,-70,'cricket');end loop;
+ perform pg_temp.fails('select public.game_beat(''NaN'',0)','Invalid position');
+ perform pg_temp.want((v->>'tokens')::int=5 and v->'points'=public.game_me()->'points','outside the campus earns nothing');
+ update game.ledger set times=240 where kind='sport' and player=auth.uid();
+ for i in 1..9 loop v:=pg_temp.beat(1,15,-80,-80,'cricket');end loop;
+ perform pg_temp.want((v->>'tokens')::int=5,'sport stops paying after the daily limit');
+
+ -- Playing on with no energy
+ perform pg_temp.act(5);update game.players set energy=0,tired=true where id=auth.uid();
+ for i in 1..120 loop v:=pg_temp.beat(5,15,-80,-80,'cricket');end loop;
+ perform pg_temp.want((v->>'tokens')::int=0 and (v->>'energy')::numeric=0,'half an hour of cricket with no energy pays no tokens');
+ for i in 1..70 loop v:=pg_temp.beat(5,15,-80,-80);end loop;
+ perform pg_temp.want((v->>'tired')::boolean,'17 minutes of rest is not enough');
+ for i in 1..12 loop v:=pg_temp.beat(5,15,-80,-80);end loop;
+ perform pg_temp.want(not (v->>'tired')::boolean,'20 minutes of rest is');
+ update game.players set energy=0,tired=true where id=auth.uid();w:=public.game_me();
+ for i in 1..84 loop v:=pg_temp.beat(5,15,-80,-80,null,0);end loop;
+ perform pg_temp.want(not (v->>'tired')::boolean and v->'points'=w->'points' and v->'xp'=w->'xp' and v->'tokens'=w->'tokens','sitting still for 21 minutes is rest and pays nothing');
+ update game.players set energy=100,seconds='{}',points=0,xp=0 where id=auth.uid();delete from game.ledger where player=auth.uid();
+
+ -- Levels, gym and energy
+ for i in 1..10 loop v:=pg_temp.beat(2,15,-100,-170,'weights');end loop;
+ perform pg_temp.want((v->'stats'->>'strength')::numeric=0 and (v->>'level')::int=1,'gym pays nothing below level 2');
+ perform game.pay(auth.uid(),'test','xp',1,20,0,50);
+ for i in 1..5 loop v:=pg_temp.beat(2,15,-100,-170,'weights');end loop;
+ perform pg_temp.want((v->>'level')::int=2 and (v->'stats'->>'strength')::numeric>=.5,'level 2 trains strength in the gym');
+ update game.players set energy=0 where id=auth.uid();
+ w:=v;
+ for i in 1..3 loop v:=pg_temp.beat(2,15,-100,-170);end loop;
+ perform pg_temp.want((v->>'energy')::numeric>0,'rest brings energy back');
+
+ -- Playing together
+ update game.players set xp=50 where id in('00000000-0000-4000-8000-000000000004','00000000-0000-4000-8000-000000000005');
+ for i in 1..5 loop
+ w:=pg_temp.beat(5,15,-100,-170,'weights',5,array['00000000-0000-4000-8000-000000000004']::uuid[]);
+ v:=pg_temp.beat(4,15,-101,-170,'spot',5,array['00000000-0000-4000-8000-000000000005']::uuid[]);end loop;
+ perform pg_temp.want((v->>'xp')::int=56 and (v->>'points')::int=2 and (v->>'energy')::numeric=100,'helping a lifter pays 6 xp and 2 points a minute');
+ perform pg_temp.want((w->>'xp')::int=56,'a helper is not a lifting partner');
+ update game.players set seconds='{}' where id='00000000-0000-4000-8000-000000000004';
+ for i in 1..4 loop v:=pg_temp.beat(4,15,-101,-170,'spot',5,array['00000000-0000-4000-8000-000000000004','00000000-0000-4000-8000-000000000003']::uuid[]);end loop;
+ perform pg_temp.want((v->>'xp')::int=57,'helping nobody pays only campus time');
+ update game.players set seconds='{}',xp=xp-56 where id='00000000-0000-4000-8000-000000000005';
+ for i in 1..4 loop perform pg_temp.beat(5,15,-100,-170,'weights');
+ v:=pg_temp.beat(4,15,-101,-170,'spot',5,array['00000000-0000-4000-8000-000000000005']::uuid[]);end loop;
+ perform pg_temp.want((v->>'xp')::int=58,'a partner below the gym level does not count');
+ update game.players set xp=xp+56 where id='00000000-0000-4000-8000-000000000005';
+ for i in 1..5 loop
+ perform pg_temp.beat(5,15,-36,-140,'basketball',5,array['00000000-0000-4000-8000-000000000004']::uuid[]);
+ v:=pg_temp.beat(4,15,-38,-140,'basketball',5,array['00000000-0000-4000-8000-000000000005']::uuid[]);end loop;
+ perform pg_temp.want((v->>'xp')::int=64 and (v->>'tokens')::int=5 and (v->>'points')::int=6,'basketball together pays half as much xp again');
+ update game.players set xp=xp-50 where id in('00000000-0000-4000-8000-000000000004','00000000-0000-4000-8000-000000000005');
+
+ -- Canteen
+ perform pg_temp.fails($q$select public.game_buy('chai')$q$,'Go to the canteen%');
+ update game.players set energy=10 where id=auth.uid();
+ perform pg_temp.beat(2,15,-35,-215);
+ update game.players set energy=10 where id=auth.uid();
+ v:=public.game_buy('dosa');
+ perform pg_temp.want((v->>'tokens')::int=8 and (v->>'energy')::numeric=45,'dosa costs 12 and restores 35');
+ perform pg_temp.fails($q$select public.game_buy('biryani')$q$,'You need 25 tokens');
+ perform pg_temp.fails($q$select public.game_buy('gold')$q$,'That is not on the menu');
+
+ -- Chores
+ perform pg_temp.fails($q$select public.game_chore_start('sweep-corridor')$q$,'Go to the right place%');
+ perform pg_temp.fails($q$select public.game_chore('pick-litter')$q$,'Start the chore first');
+ perform public.game_chore_start('pick-litter');
+ perform pg_temp.fails($q$select public.game_chore('pick-litter')$q$,'The work is not finished yet');
+ update game.players set chore_at=chore_at-interval '6 seconds' where id=auth.uid();
+ v:=public.game_chore('pick-litter');
+ perform pg_temp.want(v->'choresToday'->>'pick-litter'='1','a chore pays after the work is done');
+ perform pg_temp.fails($q$select public.game_chore('pick-litter')$q$,'Start the chore first');
+ update game.ledger set times=5 where kind='chore';
+ perform pg_temp.fails($q$select public.game_chore_start('pick-litter')$q$,'You have done%');
+
+ -- Instant jumps
+ perform public.game_beat(30,-30,null,5);
+ perform pg_temp.fails($q$select public.game_chore_start('sweep-corridor')$q$,'You are not there yet');
+ perform public.game_beat(-35,-215,null,5);
+ perform pg_temp.fails($q$select public.game_buy('chai')$q$,'You are not there yet');
+ for i in 1..60 loop perform public.game_beat(-35,-215+i*3,null,5);end loop;
+ perform pg_temp.fails($q$select public.game_paint('wall-gate','{}')$q$,'You are not there yet');
+ perform pg_temp.beat(2,40,-35,-10);
+ perform pg_temp.beat(2,40,-35,-10);
+ perform pg_temp.want((select arrives<=clock_timestamp() from game.players where id=auth.uid()),'waiting as long as the walk clears a jump');
+
+ -- Leaderboard
+ v:=public.game_leaderboard();
+ perform pg_temp.want(jsonb_array_length(v)=5 and v::text not like '%example.test%','leaderboard has no emails');
+
+ -- Graffiti
+ perform pg_temp.fails($q$select public.game_paint('wall-gate','{"strokes":[{"color":"#ff0000","size":0.02,"points":[[0,0]]}]}')$q$,'Go to the wall to paint it');
+ perform pg_temp.beat(2,40,24,-4);
+ perform pg_temp.fails($q$select public.game_paint('wall-gate','{"strokes":[{"color":"red;","size":0.02,"points":[]}]}')$q$,'Invalid drawing');
+ perform pg_temp.fails($q$select public.game_paint('wall-gate','{"strokes":[{"color":"#ff0000","size":0.02,"points":[[5,0]]}]}')$q$,'Invalid drawing');
+ perform pg_temp.fails($q$select public.game_paint('wall-gate','{"strokes":[{"color":"#ff0000","size":1e300,"points":[[0,0]]}]}')$q$,'Invalid drawing');
+ perform pg_temp.fails($q$select public.game_paint('wall-gate','{"strokes":[{"color":"#ff0000","size":-5,"points":[[0,0]]}]}')$q$,'Invalid drawing');
+ perform pg_temp.fails($q$select public.game_paint('wall-gate','{"strokes":[{"color":"#ff0000","size":0.02,"points":[]}]}')$q$,'Invalid drawing');
+ perform pg_temp.fails($q$select public.game_paint('wall-east','{"strokes":[{"color":"#ff0000","size":0.02,"points":[[0,0]]}]}')$q$,'Go to the wall to paint it');
+ perform pg_temp.fails($q$select public.game_paint('roof','{"strokes":[{"color":"#ff0000","size":0.02,"points":[[0,0]]}]}')$q$,'You cannot paint there');
+ key:=(public.game_paint('wall-gate','{"strokes":[{"color":"#ff0000","size":0.02,"points":[[0,0],[1,0.5]]}]}')->>'id')::uuid;
+ for i in 3..5 loop perform pg_temp.act(i);perform public.game_report(key,'rude');end loop;
+ perform pg_temp.want(public.game_graffiti('wall-gate')='[]','three reports hide a drawing');
+
+ -- Admins
+ perform pg_temp.fails('select public.game_admin()','Admins only');
+ perform pg_temp.fails($q$select public.game_admin_player('00000000-0000-4000-8000-000000000001','ban','x')$q$,'Admins only');
+ if not exists(select 1 from game.admins where owner) then perform game.make_owner('check3@example.test');
+ else insert into game.admins values('00000000-0000-4000-8000-000000000003',true);end if;
+ perform pg_temp.act(3);
+ perform public.game_admin_graffiti(key,true);
+ perform pg_temp.want(jsonb_array_length(public.game_graffiti('wall-gate'))=1,'admin can restore a drawing');
+ perform pg_temp.want(jsonb_array_length(public.game_admin_wall('wall-gate'))=1,'admin sees every drawing on a wall');
+ insert into game.graffiti(player,wall,art,painted) select p.id,'wall-court','{"strokes":[]}',clock_timestamp()-make_interval(hours=>g) from game.players p,generate_series(1,100) g where p.status='active' and p.name ~ '^(Asha|Player [2-5])$';
+ perform pg_temp.want(jsonb_array_length(public.game_graffiti('wall-court'))=500,'500 drawings on one wall all load');
+ perform pg_temp.want(jsonb_array_length(public.game_graffiti('wall-court',(extract(epoch from clock_timestamp()-interval '90 minutes')*1000)::numeric))=5,'only newer drawings load when asked');
+ perform pg_temp.act(2);
+ delete from game.graffiti where player=auth.uid() and painted>clock_timestamp()-interval '1 day';
+ perform pg_temp.fails($q$select public.game_paint('wall-gate','{"strokes":[{"color":"#ff0000","size":0.02,"points":[[0,0]]}]}')$q$,'You already have 10%');
+ perform pg_temp.act(3);
+ perform pg_temp.fails($q$select public.game_admin_player('00000000-0000-4000-8000-000000000001','ban','')$q$,'Give a reason');
+ update game.graffiti set painted=clock_timestamp()-interval '7 days 1 second' where id=key;
+ perform pg_temp.want(public.game_graffiti('wall-gate')='[]','walls are clean after 7 days');
+ perform pg_temp.fails($q$select public.game_admin_player('00000000-0000-4000-8000-000000000001','ban','')$q$,'Give a reason');
+ perform public.game_admin_player('00000000-0000-4000-8000-000000000001','ban','Rude names');
+ perform pg_temp.fails($q$select public.game_admin_player('00000000-0000-4000-8000-000000000001','kick','x')$q$,'Only someone%');
+ perform pg_temp.act(1);
+ perform pg_temp.want(public.game_me()->>'status'='banned','banned player is told');
+ perform pg_temp.fails('select public.game_beat(0,-5)','An admin removed you%');
+ perform pg_temp.fails($q$select public.game_join('Fresh','{}')$q$,'An admin removed you%');
+ perform pg_temp.act(3);
+ perform public.game_admin_player('00000000-0000-4000-8000-000000000001','allow');
+ perform public.game_admin_player('00000000-0000-4000-8000-000000000004','kick','Take a break');
+ perform pg_temp.act(4);
+ perform pg_temp.want(public.game_me()->>'status'='kicked','kicked player is told');
+ update game.players set kicked_until=clock_timestamp() where id=auth.uid();
+ perform pg_temp.want(public.game_beat(0,-5)->>'status'='active','a kick ends by itself');
+ perform pg_temp.act(3);
+ perform public.game_admin_player('00000000-0000-4000-8000-000000000004','make admin');
+ perform pg_temp.act(4);
+ perform pg_temp.fails($q$select public.game_admin_player('00000000-0000-4000-8000-000000000003','ban','x')$q$,'Remove their admin role first');
+ perform pg_temp.fails($q$select public.game_admin_player('00000000-0000-4000-8000-000000000005','make admin')$q$,'Admins only');
+ perform pg_temp.want(not (select bool_or((q->>'mismatch')::boolean) from jsonb_array_elements(public.game_admin('check')->'players') q),'every balance matches its history');
+ update game.players set tokens=9999 where id='00000000-0000-4000-8000-000000000005';
+ perform pg_temp.want((select bool_or((q->>'mismatch')::boolean) from jsonb_array_elements(public.game_admin('check5')->'players') q),'a hand-edited balance is flagged');
+ perform public.game_admin_approval(true);
+ insert into auth.users(id,email,email_confirmed_at) values('00000000-0000-4000-8000-000000000006','check6@example.test',now());
+ perform pg_temp.act(6);
+ perform pg_temp.want(public.game_join('Newcomer','{}')->>'status'='pending','approval mode holds new players');
+end $test$;
+rollback;

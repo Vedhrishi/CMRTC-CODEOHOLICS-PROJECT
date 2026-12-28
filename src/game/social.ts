@@ -1,0 +1,117 @@
+import { call, type Character } from './client'
+
+export type VenueId =
+  | 'gate' | 'block-a' | 'block-b' | 'block-c' | 'auditorium' | 'library' | 'gym' | 'canteen' | 'ground' | 'court'
+export type Setting = 'game' | 'college' | 'both'
+/** An event or a notice. Times are in milliseconds. A notice is shown from starts to ends. */
+export type Post = {
+  id: string
+  kind: 'event' | 'notice'
+  title: string
+  body: string
+  link: string
+  group: string
+  by: string
+  from: 'college' | 'department' | 'club'
+  starts: number
+  ends: number
+  place: VenueId | null
+  placeName: string | null
+  /** Level needed to enter the place in the game. */
+  level: number
+  setting: Setting | null
+  capacity: number | null
+  pinned: boolean
+  state: 'waiting' | 'returned' | 'published' | 'cancelled'
+  reason: string
+  changed: number
+  going: number
+  waitlist: number
+  mine: 'going' | 'waiting' | null
+  position: number | null
+  friends: string[]
+  isNew?: boolean
+  /** The player just moved from the waitlist to a place. */
+  gotPlace?: boolean
+}
+export type News = {
+  /** Events and notices the player has not opened yet. */
+  unread: number
+  /** Friend requests waiting for an answer. */
+  requests: number
+  /** Ids of players this player blocked. Drop their chat messages. */
+  blocked: string[]
+  /** Up to 6 current items for the notice boards, most important first. */
+  board: Pick<Post, 'id' | 'kind' | 'title' | 'by' | 'starts' | 'ends' | 'place'>[]
+  /** Events happening now. x and z are null for places the game does not have yet. */
+  live: { id: string; title: string; by: string; place: VenueId; x: number | null; z: number | null; setting: Setting; ends: number }[]
+}
+export type Person = {
+  id: string
+  name: string
+  character: Character
+  level: number
+  about: string
+  department: string | null
+  year: string
+  link: string
+  online: boolean
+  /** Clubs and departments they post for. */
+  posts: string[]
+  friend: 'none' | 'asked' | 'asks' | 'friends'
+  /** Where they are now. Only friends get this. */
+  place: string | null
+  /** They blocked this player, or the other way round: only the name is real. */
+  hidden?: boolean
+}
+export type People = {
+  me: Person & { group: string | null }
+  departments: { id: string; name: string }[]
+  friends: Person[]
+  requests: Person[]
+  asked: Person[]
+  blocked: { id: string; name: string }[]
+  found: Person[]
+}
+export type FriendAction = 'add' | 'remove' | 'block' | 'unblock'
+export type Profile = { about: string; department: string; year: string; link: string }
+
+/** Small. Call it about once a minute. */
+export const news = () => call<News>('news')
+
+/** Everything the Hub needs, so the practice version can pass its own. */
+export type Social = {
+  posts(): Promise<{ posts: Post[]; canPost: boolean; at: number }>
+  /** Marks one list as read. at is what posts() returned with it. */
+  seen(kind: Post['kind'], at: number): Promise<unknown>
+  go(id: string, going: boolean): Promise<Post>
+  people(search: string): Promise<People>
+  person(id: string): Promise<Person>
+  profile(p: Profile): Promise<unknown>
+  friend(id: string, action: FriendAction): Promise<unknown>
+  report(id: string, reason: string): Promise<unknown>
+}
+export const social: Social = {
+  posts: () => call('posts'),
+  seen: (kind, at) => call('seen', { kind, at }),
+  go: (post, going) => call('go', { post, going }),
+  people: (search) => call('people', { search }),
+  person: (id) => call('person', { id }),
+  profile: (p) => call('profile', p),
+  friend: (id, action) => call('friend', { id, action }),
+  report: (id, reason) => call('report_person', { id, reason }),
+}
+
+const zone = { hour: 'numeric', minute: '2-digit' } as const
+const day = (t: number) =>
+  new Date(t).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })
+const clock = (t: number) => new Date(t).toLocaleTimeString('en-IN', zone)
+export const dayOf = (t: number, now = Date.now()) =>
+  day(t) === day(now) ? 'Today' : day(t) === day(now + 86400000) ? 'Tomorrow' : day(t)
+export const span = (p: { starts: number; ends: number }) =>
+  dayOf(p.starts) + ', ' + clock(p.starts) + ' to ' + (day(p.starts) === day(p.ends) ? '' : day(p.ends) + ', ') + clock(p.ends)
+export const settings: Record<Setting, string> = {
+  game: 'In the game',
+  college: 'At the real college',
+  both: 'In the game and at the real college',
+}

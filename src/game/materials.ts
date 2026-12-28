@@ -1,0 +1,164 @@
+import * as THREE from 'three'
+
+type Draw = (c: CanvasRenderingContext2D, w: number, h: number) => void
+export function canvasTexture(w: number, h: number, draw: Draw, repeat = false) {
+  const c = document.createElement('canvas')
+  c.width = w; c.height = h
+  draw(c.getContext('2d')!, w, h)
+  const t = new THREE.CanvasTexture(c)
+  t.colorSpace = THREE.SRGBColorSpace
+  t.anisotropy = 8
+  if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping
+  return t
+}
+
+/** Everything glowing after dark shares these, so the day cycle can switch them on together. */
+export type Materials = Record<string, THREE.MeshStandardMaterial>
+
+export function makeMaterials(base: string, loader: THREE.TextureLoader) {
+  const tex = (name: string, srgb: boolean) => {
+    const t = loader.load(`${base}tex/${name}.webp`)
+    t.wrapS = t.wrapT = THREE.RepeatWrapping
+    t.anisotropy = 8
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace
+    return t
+  }
+  const sets = new Map<string, Partial<THREE.MeshStandardMaterialParameters>>()
+  const set = (id: string) => {
+    let s = sets.get(id)
+    if (!s) sets.set(id, (s = { map: tex(id + '_d', true), normalMap: tex(id + '_n', false), roughnessMap: tex(id + '_r', false) }))
+    return s
+  }
+  const m: Materials = {}
+  const surface = (name: string, id: string, color: number, size: number, extra: THREE.MeshStandardMaterialParameters = {}) => {
+    m[name] = new THREE.MeshStandardMaterial({ ...set(id), color, ...extra })
+    m[name].userData.size = size
+  }
+  const plain = (name: string, color: number, roughness = 0.7, extra: THREE.MeshStandardMaterialParameters = {}) => {
+    m[name] = new THREE.MeshStandardMaterial({ color, roughness, ...extra })
+  }
+  // Outside
+  surface('white', 'plaster', 0xffffff, 3)
+  surface('pale', 'plaster', 0xd9dee6, 3)
+  surface('grey', 'plaster', 0xb9bfc7, 3)
+  surface('blue', 'plaster', 0x5f97d8, 3)
+  surface('teal', 'plaster', 0x3b7fa6, 3)
+  surface('cream', 'plaster', 0xfbeed2, 3)
+  surface('redbrown', 'plaster', 0xa8583c, 3)
+  surface('boundary', 'boundary', 0xe6e6e6, 2.5)
+  surface('drive', 'drive', 0xe9ecf2, 2.4)
+  surface('concrete', 'greywall', 0xf2ece0, 4)
+  surface('brick', 'brick', 0xffc4b4, 1.6)
+  surface('steps', 'plaster', 0xa94a3c, 2)
+  surface('roof', 'roof', 0xffffff, 2, { metalness: 0.1, roughness: 0.5 })
+  surface('redroof', 'roof', 0xc6574a, 2)
+  surface('rust', 'rust', 0xffffff, 2)
+  surface('grass', 'grass', 0xb9d48c, 2.2)
+  surface('soil', 'earth', 0x9a6a4c, 2)
+  // Inside
+  surface('peach', 'plaster', 0xffd9ae, 3)
+  surface('dado', 'plaster', 0x6fa6cc, 3)
+  surface('room', 'plaster', 0xfff8e2, 3)
+  surface('skyblue', 'plaster', 0x86bff5, 3)
+  surface('orange', 'plaster', 0xe8683a, 3)
+  surface('wood', 'wood', 0xffffff, 2)
+  surface('darkwood', 'wood', 0x5e4a42, 2, { roughness: 0.6 })
+  surface('panel', 'wood', 0xb08a72, 2.4)
+  surface('rubber', 'rubber', 0xffffff, 2)
+  surface('maroonwood', 'wood', 0x7c2f2a, 2, { roughness: 0.45 })
+  surface('redporch', 'brick', 0x9c4a44, 1.6)
+  plain('maroon', 0x8f1f28, 0.55)
+  plain('dark', 0x23272c, 0.6)
+  plain('black', 0x101214, 0.35)
+  plain('charcoal', 0x3c4147, 0.55)
+  plain('frame', 0x2b3036, 0.5)
+  plain('trim', 0xf4f5f6, 0.6)
+  plain('steel', 0xc7ccd1, 0.32, { metalness: 0.85 })
+  plain('yellow', 0xf0b91d, 0.5)
+  plain('ochre', 0xc98f35, 0.7)
+  plain('green', 0x1f7a4d, 0.7)
+  plain('rubyred', 0x9c2b2f, 0.7)
+  plain('ceiling', 0xf3f2ee, 0.95, { emissive: 0xe9eef2, emissiveIntensity: 0.32 })
+  plain('beam', 0xf7ccA0, 0.9)
+  plain('tealseat', 0x15849c, 0.75)
+  plain('blueseat', 0x2a3fb5, 0.75)
+  plain('greytop', 0x4a4644, 0.5)
+  plain('sage', 0x7f9a94, 0.8)
+  plain('turf', 0x3f8a3a, 0.95)
+  plain('courtgreen', 0x1c9a78, 0.6)
+  plain('counter', 0xf3efe6, 0.35)
+  plain('bark', 0x7b6a58, 0.95)
+  plain('glass', 0x16222a, 0.08, { metalness: 0.35, envMapIntensity: 1.3 })
+  plain('blueglass', 0x3b7f98, 0.08, { metalness: 0.45, envMapIntensity: 1.3 })
+  plain('litglass', 0x2a2620, 0.2, { emissive: 0xffc677, emissiveIntensity: 0 })
+  plain('clear', 0xbfd8e0, 0.05, { transparent: true, opacity: 0.18, side: THREE.DoubleSide })
+  plain('mirror', 0xdfe8ee, 0.04, { metalness: 1 })
+  plain('tube', 0xffffff, 0.5, { emissive: 0xf4f8ff, emissiveIntensity: 2.2 })
+  plain('lamp', 0xffffff, 0.5, { emissive: 0xffdca0, emissiveIntensity: 0 })
+  plain('solar', 0x14213d, 0.18, { metalness: 0.5 })
+  m.clear.userData.noShadow = true
+  for (const k of ['turf', 'tube', 'lamp']) m[k].userData.noShadow = true
+
+  const tiles = (name: string, tile: string, joint: string, size: number, rough: number, speck = 0) => {
+    const map = canvasTexture(512, 512, (c, w) => {
+      c.fillStyle = tile; c.fillRect(0, 0, w, w)
+      for (let k = 0; k < speck; k++) { c.fillStyle = `rgba(${k % 2 ? '20,20,24' : '255,255,255'},.16)`; c.fillRect(Math.random() * w, Math.random() * w, 2, 2) }
+      c.strokeStyle = joint; c.lineWidth = 2; c.strokeRect(0, 0, w, w); c.beginPath(); c.moveTo(w / 2, 0); c.lineTo(w / 2, w); c.moveTo(0, w / 2); c.lineTo(w, w / 2); c.stroke()
+    }, true)
+    m[name] = new THREE.MeshStandardMaterial({ map, roughness: rough, envMapIntensity: 0.6 })
+    m[name].userData.size = size
+  }
+  tiles('tile', '#bcb7aa', '#96928a', 1.6, 0.3)
+  tiles('granite', '#8f9196', '#7b7d82', 2.4, 0.25, 5000)
+  tiles('browntile', '#a98d74', '#8c7460', 1.2, 0.5, 1500)
+  tiles('whitetile', '#f2f3f1', '#c8cbc8', 0.4, 0.3)
+  tiles('falseceiling', '#f1f2f2', '#b9bcbd', 1.2, 0.95)
+  m.falseceiling.emissive.setHex(0xe9eef2); m.falseceiling.emissiveIntensity = 0.32
+  // Shelf backs filled with book spines
+  m.books = new THREE.MeshStandardMaterial({
+    roughness: 0.8,
+    map: canvasTexture(1024, 512, (c, w, h) => {
+      const tones = ['#7b2d26', '#26466b', '#d9b44a', '#e8e4d8', '#2f6b4f', '#3a3a44', '#b5532d', '#8fb0c9', '#5a2b54', '#c7c2b2']
+      c.fillStyle = '#241c18'; c.fillRect(0, 0, w, h)
+      for (let r = 0; r < 5; r++) {
+        const y = (r * h) / 5
+        for (let x = 4; x < w - 8;) {
+          const bw = 8 + Math.random() * 14, bh = 62 + Math.random() * 26
+          c.fillStyle = tones[Math.floor(Math.random() * tones.length)]
+          c.fillRect(x, y + 96 - bh, bw - 1, bh)
+          c.fillStyle = 'rgba(255,255,255,.5)'; c.fillRect(x + 2, y + 108 - bh, bw - 5, 4)
+          x += bw + (Math.random() < 0.06 ? 16 : 0)
+        }
+        c.fillStyle = '#6d5344'; c.fillRect(0, y + 96, w, 7)
+      }
+    }, true),
+  })
+  m.books.userData.size = 2
+  return m
+}
+
+/** Flat lettering placed on a wall. */
+export function sign(text: string, w: number, h: number, o: { bg?: string; fg?: string; font?: string; sub?: string; glow?: boolean; logo?: boolean } = {}) {
+  const px = Math.min(2048, Math.round((w / h) * 256))
+  const map = canvasTexture(px, 256, (c, W, H) => {
+    if (o.bg) { c.fillStyle = o.bg; c.fillRect(0, 0, W, H) }
+    c.textAlign = 'center'; c.textBaseline = 'middle'
+    c.fillStyle = o.fg ?? '#fff'
+    let left = 0
+    if (o.logo) {
+      left = H * 1.7
+      c.save(); c.translate(H * 0.95, H * 0.34); c.fillStyle = '#d8452f'
+      for (let k = 0; k < 7; k++) { c.save(); c.rotate(-1.2 + k * 0.4); c.beginPath(); c.ellipse(0, -H * 0.17, H * 0.05, H * 0.15, 0, 0, 7); c.fill(); c.restore() }
+      c.restore(); c.fillStyle = o.fg ?? '#fff'; c.font = `700 ${H * 0.36}px Georgia, serif`; c.fillText('CMR', H * 0.95, H * 0.68)
+    }
+    let size = H * (o.sub ? 0.56 : 0.66)
+    const font = () => (c.font = `700 ${size}px ${o.font ?? 'Georgia, serif'}`)
+    font()
+    const room = (W - left) * 0.93
+    if (c.measureText(text).width > room) { size *= room / c.measureText(text).width; font() }
+    c.fillText(text, left + (W - left) / 2, H * (o.sub ? 0.4 : 0.54))
+    if (o.sub) { c.font = `600 ${H * 0.2}px ${o.font ?? 'Georgia, serif'}`; c.fillText(o.sub, left + (W - left) / 2, H * 0.82) }
+  })
+  const mat = new THREE.MeshStandardMaterial({ map, roughness: 0.6, transparent: !o.bg, alphaTest: o.bg ? 0 : 0.3 })
+  return new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat)
+}

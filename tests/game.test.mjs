@@ -1,0 +1,38 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { canteen, chores, edge, foods, ground, gym, inside, levelFor, library, noticeBoards, paintWalls, places, placeAt, wings, xpFor } from '../src/game/plan.ts'
+import { practice } from '../src/game/practice.ts'
+import { hourAt, sunAt } from '../src/game/sky.ts'
+
+test('every place is inside the campus boundary', () => {
+  for (const r of [...wings.map((w) => w.rect), library, gym, canteen, ground]) {
+    assert.ok(r[0] >= edge[0] && r[1] <= edge[1] && r[2] >= edge[2] && r[3] <= edge[3], String(r))
+  }
+  for (const p of [...chores.flatMap((c) => c.spots), ...noticeBoards]) assert.ok(inside(edge, p[0], p[1]))
+  assert.equal(new Set(paintWalls.map((w) => w.id)).size, 4)
+})
+test('blocks A, B and C follow one another from the gate', () => {
+  assert.deepEqual(wings.map((w) => w.id), ['block-a', 'block-b', 'block-c'])
+  assert.ok(wings[0].rect[3] > wings[1].rect[3] && wings[1].rect[3] > wings[2].rect[3])
+})
+test('the library and gym need levels and the rest of the campus does not', () => {
+  const level = Object.fromEntries(places.map((p) => [p.id, p.level]))
+  assert.equal(level.library, 3)
+  assert.equal(level.gym, 2)
+  assert.ok(places.filter((p) => !['library', 'gym'].includes(p.id)).every((p) => p.level <= 1))
+  assert.equal(placeAt(-51, -170).id, 'library')
+  assert.equal(levelFor(xpFor(3)), 3)
+  assert.equal(levelFor(xpFor(3) - 1), 2)
+})
+test('a campus day is 15 real minutes with the sun up at noon and down at midnight', () => {
+  assert.ok(Math.abs(hourAt(0) - hourAt(900000)) < 1e-9)
+  assert.ok(sunAt(12).y > 0.7)
+  assert.ok(sunAt(0).y < -0.7)
+})
+test('practice play charges for food and caps chores at three a day', async () => {
+  const b = practice(), food = foods[0]
+  await assert.rejects(b.buyFood(food.id))
+  for (let k = 0; k < 3; k++) await b.completeChore('pick-litter')
+  await assert.rejects(b.completeChore('pick-litter'))
+  assert.equal((await b.me()).points, 30)
+})

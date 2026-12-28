@@ -1,0 +1,17 @@
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 16px; border-bottom: 1px solid rgb(255 255 255 / 15%); }
+.tabs button.tab { border: 0; border-bottom: 3px solid transparent; border-radius: 0; padding: 8px 10px; color: #a9b5ae; }
+.tabs button.tab[aria-selected='true'] { border-color: #e8b34a; color: inherit; font-weight: 600; }
+.head { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
+.item { padding: 14px 0; border-top: 1px solid rgb(255 255 255 / 12%); overflow-wrap: anywhere; }
+.item h3 { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: normal; text-transform: none; }
+.item p { margin: 6px 0; white-space: pre-line; }
+.item a { color: #f0c97d; }
+.label { margin: 20px 0 6px; font-size: 14px; font-weight: 600; color: #a9b5ae; }
+.new { margin-left: 6px; padding: 1px 6px; letter-spacing: normal; text-transform: none; border-radius: 4px; background: #e8b34a; color: #1c1607; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.on { color: #9fdcb4; }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 0 16px; }
+/* Undoes the older site's card look, which app/style.css gives every form. */
+.form { display: block; max-width: 720px; padding: 0; border: 0; background: none; box-shadow: none; color-scheme: dark; }
+.form label { font-size: inherit; font-weight: 400; letter-spacing: normal; text-transform: none; }
+.form textarea { resize: vertical; }
