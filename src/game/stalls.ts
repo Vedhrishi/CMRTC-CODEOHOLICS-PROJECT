@@ -44,6 +44,8 @@ export function fit(c: CanvasRenderingContext2D, text: string, x: number, y: num
     rows.forEach((r, k) => c.fillText(r, x, y + (k - (rows.length - 1) / 2) * size * 1.08))
     return
   }
+  // One very long word still has to show, so it is squeezed to the width
+  c.fillText(text, x, y, w)
 }
 
 /** Builds every stall. Name boards for one block share one picture, so a block costs one extra draw. */

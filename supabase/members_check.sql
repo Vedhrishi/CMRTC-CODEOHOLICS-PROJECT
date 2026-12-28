@@ -54,6 +54,12 @@ begin
  perform pg_temp.act(3);perform public.game_take_seat(free);
  perform pg_temp.act(1);perform public.game_admin_player(pg_temp.id(3),'ban','check');
  perform pg_temp.act(3);perform pg_temp.fails('select public.game_seats()','An admin removed you%');
+ perform pg_temp.act(4);
+ perform pg_temp.want(public.game_seats()::text not like '%Checker C%' and public.game_seats()::text like '%Taken%','a banned name is not shown');
+ perform pg_temp.act(1);
+ perform public.game_admin_clear_seat(free,pg_temp.id(3));
+ perform public.game_admin_erase(pg_temp.id(3),'Checker C');
+ perform pg_temp.want(not exists(select 1 from game.admin_log l where l.target like 'Checker C%'),'erasing also clears the room history');
  perform pg_temp.act(5);perform pg_temp.fails('select public.game_seats()','Choose a character first');
  set local role authenticated;
  foreach f in array array['select 1 from game.seats','select 1 from game.members','insert into game.members values(auth.uid())','delete from game.seats','select game.seat_list(null)'] loop perform pg_temp.fails(f,'permission denied%');end loop;

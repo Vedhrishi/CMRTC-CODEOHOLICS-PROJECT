@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { canteen, chores, edge, floorAt, foods, ground, hall, hallFloor, gym, inside, levelFor, library, GROUND_Y, heightAt, liftAt, noticeBoards, paintWalls, places, placeAt, roundOf, wings, xpFor } from '../src/game/plan.ts'
+import { MARKS, classDoors, markAt, canteen, chores, edge, floorAt, foods, ground, hall, hallFloor, gym, inside, levelFor, library, GROUND_Y, heightAt, liftAt, noticeBoards, paintWalls, places, placeAt, roundOf, wings, xpFor } from '../src/game/plan.ts'
+import { sameLook, tidyLook } from '../src/game/looks.ts'
 import { clubs } from '../src/game/clubs.ts'
 import { practice } from '../src/game/practice.ts'
 import { hourAt, sunAt } from '../src/game/sky.ts'
@@ -83,4 +84,22 @@ test('every block has a lift inside it, and nothing else does', () => {
 test('each club has its own id', () => {
   assert.equal(clubs[0].id, 'codeoholics')
   assert.equal(new Set(clubs.map((c) => c.id)).size, clubs.length)
+})
+
+test('name plates have their own place on the two walls of the garden', () => {
+  const seen = new Set()
+  for (let s = 0; s < MARKS.count; s++) {
+    const p = markAt(s)
+    assert.equal(placeAt(p.x, p.z).id, 'garden', `slot ${s}`)
+    seen.add([p.x.toFixed(2), p.y.toFixed(2), p.z.toFixed(2)].join())
+  }
+  assert.equal(seen.size, MARKS.count)
+  assert.equal(classDoors.length, 6)
+})
+
+test('a look keeps only what the game can draw', () => {
+  const look = tidyLook({ model: 'dev', top: '#AA0000', hair: 'red', glasses: 'sun', cap: 'crown' })
+  assert.deepEqual([look.top, look.hair, look.glasses, look.cap, look.bag], ['#aa0000', null, 'sun', 'none', 'none'])
+  assert.ok(sameLook({ model: 'dev' }, { model: 'dev', cap: 'none', top: null }))
+  assert.ok(!sameLook({ model: 'dev' }, { model: 'dev', top: '#000000' }))
 })

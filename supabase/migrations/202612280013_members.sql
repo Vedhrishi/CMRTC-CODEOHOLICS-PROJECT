@@ -5,7 +5,7 @@ create table game.seats(seat int primary key check(seat between 0 and 39),player
 
 create function game.seat_list(viewer uuid) returns jsonb language sql stable set search_path='' as $$
  select jsonb_build_object('member',exists(select 1 from game.members m where m.player=viewer),
- 'seats',coalesce((select jsonb_agg(jsonb_build_object('seat',s.seat,'name',p.name,'mine',s.player=viewer) order by s.seat)
+ 'seats',coalesce((select jsonb_agg(jsonb_build_object('seat',s.seat,'name',case when p.status='banned' then 'Taken' else p.name end,'mine',s.player=viewer) order by s.seat)
  from game.seats s join game.players p on p.id=s.player),'[]')) $$;
 create function public.game_seats() returns jsonb language plpgsql security definer set search_path='' as $$
 declare p game.players:=game.playing();
@@ -53,6 +53,24 @@ begin
  delete from game.seats s where s.seat=game_admin_clear_seat.seat and s.player=game_admin_clear_seat.player;
  if not found then raise exception 'That name is no longer on the seat';end if;
  insert into game.admin_log(admin,action,target) values(who,'clear seat '||(game_admin_clear_seat.seat+1),label);
+end $$;
+
+-- Erasing a player also takes their name out of the history of this room. Otherwise as in 0007.
+create or replace function public.game_admin_erase(player uuid,name text) returns void language plpgsql security definer set search_path='' as $$
+declare who uuid:=game.admin(true); old text; standing text; old_names text[];
+ about text[]:=array['allow','kick','ban','make admin','remove admin','rename','let post','stop posting','close reports','take off event','let back on event','approve member','end membership'];
+begin
+ select p.name,p.status into old,standing from game.players p where p.id=game_admin_erase.player for update;
+ if old is null then raise exception 'Player not found';end if;
+ if game_admin_erase.name is distinct from old then raise exception 'Type the name exactly to erase this player';end if;
+ if exists(select 1 from game.admins a where a.id=game_admin_erase.player) then raise exception 'Remove their admin role first';end if;
+ if standing='banned' then insert into game.barred values(game.email_key(game_admin_erase.player)) on conflict do nothing;end if;
+ -- Only rows about this player: other rows can hold the same word, like "ban Anil Kumar" or an event called "Dance".
+ old_names:=array(select n.name from game.names n where n.player=game_admin_erase.player);
+ update game.admin_log l set target='a former player',reason='' where l.target=any(old_names) and (l.action=any(about) or l.action like 'clear seat %');
+ delete from game.post_log l where l.target=any(old_names) and l.action=any(about);
+ delete from auth.users u where u.id=game_admin_erase.player;
+ insert into game.admin_log(admin,action,target) values(who,'erase','a former player');
 end $$;
 
 alter table game.members enable row level security;
