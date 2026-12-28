@@ -7,6 +7,7 @@ import Hub from './Hub'
 import Leaderboard from './Leaderboard'
 import { chores, court, edge, foods, ground, library, gym, canteen, hostel, people, pitch, wings } from './plan'
 import SignIn from './SignIn'
+import Water from './Water'
 import LinkedIn from './LinkedIn'
 import { arrival, tidyAddress } from '../client'
 import type { Social } from './social'
@@ -116,7 +117,8 @@ function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Soc
     )
   const me = ui.me
   if (!me) return null
-  const s = ui.sport
+  const s = ui.sport, water = game.water && <Water water={game.water} open={ui.panel === 'water'} close={close} touch={touch} locked={ui.locked} stick={game.stick} />
+  if (ui.panel === null && game.water?.on) return <>{water}<p className={css.toast} role="status">{ui.toast}</p></>
   const links = [
     { panel: 'jobs' as const, key: 'J', name: 'Chores', count: 0 },
     { panel: 'news' as const, key: 'N', name: 'Notice board', count: ui.unread },
@@ -175,6 +177,7 @@ function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Soc
           {ui.prompt.hold > 0 && <i style={{ width: `${ui.prompt.hold * 100}%` }} />}
         </p>
       )}
+      {water}
       <p className={css.toast} role="status">{ui.toast}</p>
       {!ui.locked && !ui.looked && !ui.panel && !ui.paint && !touch && <p className={css.click}>Click the campus to look around with the mouse</p>}
       {(ui.chat.length > 0 || ui.panel === 'chat') && !ui.practice && <Chat game={game} ui={ui} />}
@@ -237,7 +240,7 @@ function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Soc
             {(touch ? [['Left circle', 'Move, push further to run'], ['Drag', 'Look around'], ['Use', 'Start what is beside you'], ['Greet', 'Greet someone beside you'], ['Emote', 'Wave, clap, dance'], ['Stop', 'End a sport or stand up']] : [['W A S D', 'Move'], ['Shift', 'Sprint'], ['C', 'Walk slowly'], ['Space', 'Jump'], ['Mouse', 'Look, click to play a shot'], ['E', 'Use or start'], ['Q', 'Stop or stand up'], ['F', 'Greet someone beside you'], ['B', 'Emotes, or press 1 to 6'], ['J', 'Chores'], ['Tab', 'Leaderboard'], ['N', 'Notice board'], ['P', 'People'], ['M', 'Sound'], ...(ui.practice ? [] : [['T', 'Chat'], ['V', 'Mic on or off'], ['K', 'Voice, teams and muting']]), ['H', 'This help']]).map(([k, t]) => <li key={k}><kbd>{k}</kbd> {t}</li>)}
           </ul>
           <p>Time on campus earns points. Cricket, football, basketball and badminton pay 5 tokens a minute, which buy food in the canteen. Food restores energy.</p>
-          <p>The library opens at level 2 and the gym at level 3. Blocks A, B and C have club stalls in their courtyards, and stairs and a lift to the upper floors. The CodeOHolics members room is behind the stage in Block B. A campus day lasts 15 minutes.</p>
+          <p>The library opens at level 2. The gym and the auditorium above the library open at level 3. Blocks A, B and C have club stalls in their courtyards, and stairs and a lift to the upper floors. The CodeOHolics members room is behind the stage in Block B. A campus day lasts 15 minutes.</p>
           {me.admin && <p><a href="/play/admin">Open the admin page</a></p>}
           <span className={css.ends}><button className={css.main} onClick={close}>Start walking</button>{opt.signOut && <button onClick={() => void opt.signOut!().then(() => location.reload())}>Sign out</button>}</span>
         </Panel>
@@ -391,10 +394,10 @@ function Touch({ game, ui }: { game: Game; ui: Ui }) {
   const pad = useRef<HTMLDivElement>(null), [at, move] = useState([0, 0])
   const go = (e: React.PointerEvent) => {
     const r = pad.current!.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * 2 - 1, y = (e.clientY - r.top) / r.height * 2 - 1, d = Math.max(1, Math.hypot(x, y))
-    game.stick = { x: x / d, y: -y / d }
+    Object.assign(game.stick, { x: x / d, y: -y / d })
     move([x / d, y / d])
   }
-  const end = () => { game.stick = { x: 0, y: 0 }; move([0, 0]) }
+  const end = () => { Object.assign(game.stick, { x: 0, y: 0 }); move([0, 0]) }
   const key = (code: string) => ({ onPointerDown: (e: React.PointerEvent) => { e.currentTarget.setPointerCapture(e.pointerId); game.hold(code, true) }, onPointerUp: () => game.hold(code, false), onPointerCancel: () => game.hold(code, false) })
   return (
     <div className={css.touch}>

@@ -63,7 +63,7 @@ export class Person {
   phase = 0
   held?: THREE.Object3D
   /** Height of the floor under a point. Set it for people close to the camera, and their feet find steps and slopes. */
-  ground?: (x: number, z: number) => number
+  ground?: (x: number, z: number, y?: number) => number
   /** Which way to look, in radians from straight ahead. */
   gaze = 0
   /** Where the hands should be, such as on a ball. */
@@ -274,7 +274,7 @@ export class Person {
     this.root.updateMatrixWorld(true)
     for (const s of ['L', 'R'] as const) {
       this.bones[s + '_Foot'].getWorldPosition(at[s])
-      const to = this.ground ? THREE.MathUtils.clamp(this.ground(at[s].x, at[s].z) - this.root.position.y, -0.45, 0.45) : 0
+      const to = this.ground ? THREE.MathUtils.clamp(this.ground(at[s].x, at[s].z, this.root.position.y) - this.root.position.y, -0.45, 0.45) : 0
       this.lift[s] += (to - this.lift[s]) * (1 - Math.exp(-dt * 16))
     }
     const { L, R } = this.lift
