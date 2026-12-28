@@ -16,10 +16,11 @@ export default function Privacy() {
           <li>Your email address and, if you sign in with Google or connect LinkedIn, the name and picture address on that account.</li>
           <li>When you sign in, and the network address and browser you use, as part of keeping sign-in secure.</li>
           <li>Your name in the game and any earlier ones, your character, level, points, tokens, energy and activity.</li>
+          <li>The parts of the campus map you have opened, the secrets you found, and the last spot you stood at, so you can carry on from there.</li>
           <li>What you add yourself: your profile and any LinkedIn, Instagram, GitHub, X or website you add to it, wall graffiti, posts, event sign-ups, follows, blocks and reports.</li>
         </ul>
         <p style={{ margin: '0 0 14px' }}>
-          Where you walk and what you say in the live campus is passed to the players who are online. We do not save it.
+          Where you walk and what you say in the live campus is passed to the players who are online. We do not save what you say, or your route.
           If you turn your mic on, Cloudflare carries your voice to the players who can hear you, and we never record it.
         </p>
         <h2>Who can see it</h2>

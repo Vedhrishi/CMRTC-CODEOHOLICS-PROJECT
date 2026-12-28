@@ -1,4 +1,5 @@
 import type { Activity, Art, Character, Chore, Drawing, Food, Mark, Me, Rank, Wall } from './client'
+import type { Saved } from './explore'
 import { chores, foods, levelFor, placeAt } from './plan'
 
 /** The calls the game makes for saved data. client.ts and the practice version both fit it. */
@@ -17,12 +18,15 @@ export type Backend = {
   marks(): Promise<Mark[]>
   leaveMark(m: { text: string; color: string }): Promise<Mark>
   adminMark(slot: number, keep: boolean): Promise<null>
+  explored(): Promise<Saved>
+  explore(cells: string): Promise<string>
+  find(id: string): Promise<string[]>
 }
 
 const KEY = 'cmrtc-campus-practice'
 const WEEK = 7 * 864e5
 export type Player = Me
-type Save = Player & { beatAt: number; day: string; art: Drawing[]; mark?: Mark }
+type Save = Player & { beatAt: number; day: string; art: Drawing[]; mark?: Mark; map?: Saved }
 
 /** Browser-only version for trying the game without accounts. Nothing here is protected or shared. */
 export function practice(): Backend {
@@ -56,6 +60,7 @@ export function practice(): Backend {
     beat: async ({ x, z, activity, inputs, partners }) => {
       const now = Date.now(), min = s.beatAt ? Math.min(20, (now - s.beatAt) / 1000) / 60 : 0
       s.beatAt = now
+      s.map = { cells: null, finds: [], ...s.map, x, z }
       if (!inputs || !min) return out()
       const place = placeAt(x, z).id, sport = ['cricket', 'football', 'basketball', 'badminton'].includes(activity ?? ''), gym = ['weights', 'treadmill', 'spot'].includes(activity ?? '')
       const tiring = sport || gym, able = !tiring || !s.tired, boost = partners?.length ? 1.5 : 1
@@ -109,6 +114,9 @@ export function practice(): Backend {
       return s.mark
     },
     adminMark: async () => null,
+    explored: async () => s.map ?? { cells: null, x: null, z: null, finds: [] },
+    explore: async (cells) => { s.map = { x: null, z: null, finds: [], ...s.map, cells }; out(); return cells },
+    find: async (id) => { s.map = { cells: null, x: null, z: null, ...s.map, finds: [...new Set([...(s.map?.finds ?? []), id])] }; out(); return s.map.finds! },
   }
 }
 export const choreName = (id: string) => chores.find((c) => c.id === id)?.name ?? id

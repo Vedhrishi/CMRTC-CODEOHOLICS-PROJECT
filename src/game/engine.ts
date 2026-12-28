@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { buildCampus, type Campus } from './campus'
 import type { Activity, Art, Character, Chore, Food } from './client'
+import { Explored, type Saved } from './explore'
 import { Flora, wind } from './flora'
 import { Colliders } from './kit'
 import type { Greet, Live, LiveEvent, LiveState, Peer } from './live'
@@ -42,7 +43,7 @@ export const moves: { id: Anim; name: string; ms: number }[] = [
   { id: 'wave', name: 'Wave', ms: 2700 }, { id: 'clap', name: 'Clap', ms: 5000 }, { id: 'cheer', name: 'Cheer', ms: 4800 },
   { id: 'dance', name: 'Dance', ms: 15500 }, { id: 'laugh', name: 'Laugh', ms: 5600 }, { id: 'stretch', name: 'Stretch', ms: 6300 },
 ]
-export type Panel = 'voice' | 'menu' | 'lift' | 'person' | 'club' | 'moves' | 'food' | 'jobs' | 'board' | 'help' | 'news' | 'people' | 'chat' | 'water' | 'look' | 'mark' | null
+export type Panel = 'voice' | 'pause' | 'lift' | 'person' | 'club' | 'moves' | 'food' | 'jobs' | 'board' | 'help' | 'news' | 'people' | 'chat' | 'water' | 'look' | 'mark' | null
 export type Notice = { title: string; by: string; when?: string }
 export type Ui = {
   phase: Phase; progress: number; me: Player | null; place: string; clock: string; night: boolean
@@ -89,6 +90,12 @@ export class Game {
   nights!: Nights
   private told = true
   walls = new Walls()
+  /** What this player has opened on the map, and the secrets they found. */
+  explore = new Explored()
+  /** A spot the player marked on the map. */
+  pin: { x: number; z: number; name: string } | null = null
+  /** True while the pause menu hides the campus, so nothing is drawn behind it. */
+  covered = false
   hoop!: Basketball
   bat!: Cricket
   shuttle!: Badminton
@@ -455,7 +462,7 @@ export class Game {
     if (!this.hero || this.ui.model !== model) await this.dress(model)
     else await this.people.wear(this.hero, this.style)
     void this.readMarks()
-    this.floor = 0; this.pos.set(0, 0, -4); this.yaw = this.look.yaw = Math.PI
+    this.resume(await this.recall(me))
     this.set({ phase: 'play', panel: this.ui.practice || me.points < 1 ? 'help' : null })
     this.connect(me)
     this.water ??= this.pump()
@@ -473,6 +480,45 @@ export class Game {
     this.walled.delete(id)
     try { this.walls.show(id, await this.opt.backend.graffiti(id as never, since), known); this.walled.set(id, performance.now()) } catch {}
   }
+  /** Opens the player's map. Slow connections don't hold up the game: the browser's copy is there at once. */
+  private async recall(me: Player) {
+    this.explore.arrive = () => this.pulse()
+    return Promise.race([this.explore.load(me.id, this.opt.backend), new Promise<null>((ok) => setTimeout(ok, 4000, null))])
+  }
+  /** Starts where the player last was, on the ground floor, or at the gate the first time. */
+  private resume(s: Saved | null) {
+    this.floor = 0; this.pos.set(0, 0, -4); this.yaw = this.look.yaw = Math.PI
+    if (typeof s?.x !== 'number' || typeof s.z !== 'number' || !inside(edge, s.x, s.z, -1)) return
+    // Whoever was upstairs may come down inside a stall or a wall, so look for the nearest free spot
+    for (let far = 0; far < 12; far += 0.6) for (let k = 0; k < (far ? 12 : 1); k++) {
+      const a = (k / 12) * Math.PI * 2, x = s.x + Math.sin(a) * far, z = s.z + Math.cos(a) * far, p = { x, z }
+      this.hit.push(p, floorAt(x, z), 0.3)
+      if (Math.hypot(p.x - x, p.z - z) > 0.01 || !inside(edge, x, z, -1)) continue
+      this.pos.set(x, floorAt(x, z), z)
+      return
+    }
+  }
+  /** Saves everything at once. Says what could not be saved yet, or nothing when all of it is stored. */
+  async save(): Promise<string> {
+    const began = Date.now()
+    while (this.pulsing && Date.now() - began < 5000) await new Promise((ok) => setTimeout(ok, 100))
+    this.sentAt = 0
+    await this.pulse()
+    const map = await this.explore.save(true)
+    if (!this.sentAt) return 'The campus could not be reached, so the last few seconds are not saved. Check your connection and try again.'
+    return map ? '' : 'Your level, points and tokens are saved. The newest part of your map is saved only in this browser for now, and is sent when you next play here.'
+  }
+  private sentAt = 0
+  /** Back to the start screen. Everything is saved before this. */
+  quit() {
+    this.leave()
+    if (this.seated || this.activity) this.leave()
+    this.voice?.stop(); this.voice = undefined; this.live?.leave(); this.live = undefined; this.meet([])
+    this.water?.dispose(); this.water = undefined
+    this.job = undefined; this.jobMarks.clear(); this.keys.clear(); this.emote = null; this.pin = null; this.covered = false
+    this.hero?.dispose(); this.hero = undefined
+    this.set({ phase: 'title', panel: null, job: null, prompt: null, near: '', sport: null, toast: '', chat: [], looked: false })
+  }
   private connect(me: Player) {
     if (this.live || !this.opt.live) return
     this.voice = new Voice((m) => this.live?.voice(m), (text, ms) => this.say(text, ms))
@@ -485,6 +531,7 @@ export class Game {
       renderer: this.renderer, view: this.host, mats: this.mats, sound: this.sound, lite: this.lite, keys: this.keys, stick: this.stick,
       me: () => ({ id: this.ui.me!.id, name: this.ui.me!.name ?? 'Player', character: { model: this.ui.model } as Character }),
       make: (id) => this.people.make(id).then((p) => this.ready(p)), modelOf: (c) => modelOf(c as Character),
+      found: () => this.explore.has('pump-room'), find: () => this.explore.find('pump-room'),
       blocked: (id) => game.blocked.has(id), say: (t) => this.say(t), menu: (on) => this.open(on ? 'water' : null),
       pause: () => { if (this.ui.paint) this.endPaint(); if (this.activity || this.seated) this.leave(); this.emote = null; this.vel.set(0, 0, 0) },
     })
@@ -510,9 +557,10 @@ export class Game {
     const partners = this.activity ? [...this.peers.values()].filter((o) => o.peer.activity === (this.activity === 'spot' ? 'weights' : this.activity) && o.pos.distanceTo(this.pos) < (this.activity === 'cricket' ? 25 : 15)).map((o) => o.peer.id).slice(0, 6) : []
     const inputs = this.inputs
     this.inputs = 0
-    try { this.take(await this.opt.backend.beat({ x: this.pos.x, z: this.pos.z, activity: this.activity, inputs, ...(partners.length ? { partners } : {}) })) }
+    try { this.take(await this.opt.backend.beat({ x: this.pos.x, z: this.pos.z, activity: this.activity, inputs, ...(partners.length ? { partners } : {}) })); this.sentAt = Date.now() }
     catch (e) { this.say((e as Error).message) }
     this.pulsing = false
+    if (!this.explore.saved) void this.explore.save()
   }
 
   // ---------------------------------------------------------------- Other players
@@ -568,7 +616,7 @@ export class Game {
     on(window, 'keydown', (e: KeyboardEvent) => {
       if (/INPUT|TEXTAREA|SELECT/.test((e.target as HTMLElement)?.tagName ?? '') || this.ui.phase !== 'play') return
       // These panels hold forms, so they take every key themselves and ask before closing
-      if (this.ui.panel === 'water' || this.ui.panel === 'club' || this.ui.panel === 'news' || this.ui.panel === 'people') return
+      if (this.ui.panel === 'pause' || this.ui.panel === 'water' || this.ui.panel === 'club' || this.ui.panel === 'news' || this.ui.panel === 'people') return
       if (['Tab', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault()
       if (e.repeat) return
       this.sound.start(); this.keys.add(e.code); this.inputs++; this.press(e.code)
@@ -577,7 +625,14 @@ export class Game {
     on(window, 'blur', () => { this.keys.clear(); this.mouse.down = false; if (this.water) this.water.trigger = false })
     on(window, 'resize', () => this.resize())
     on(el, 'webglcontextrestored', () => this.day.refresh())
-    on(document, 'pointerlockchange', () => this.set({ locked: document.pointerLockElement === el }))
+    on(document, 'pointerlockchange', () => {
+      const locked = document.pointerLockElement === el
+      this.set({ locked })
+      // While the mouse is captured, browsers use Escape to let go of it and don't report the key
+      if (!locked && document.hasFocus() && this.ui.phase === 'play' && !this.ui.panel && !this.ui.paint && !this.water?.on) this.open('pause')
+    })
+    // Closing the tab or switching away saves right then
+    on(document, 'visibilitychange', () => { if (document.hidden && this.ui.phase === 'play') void this.pulse() })
     on(el, 'pointerdown', (e: PointerEvent) => {
       if (this.ui.phase !== 'play') return
       this.sound.start(); this.inputs++; this.mouse.down = true; this.mouse.x = e.clientX; this.mouse.y = e.clientY
@@ -620,10 +675,10 @@ export class Game {
     if (k === 'KeyT' || k === 'Enter') return this.open('chat')
     if (k === 'KeyK' && this.voice?.ui.ready) return this.open(this.ui.panel === 'voice' ? null : 'voice')
     if (k === 'KeyH') return this.open(this.ui.panel === 'help' ? null : 'help')
-    if (k === 'Escape') { if (this.ui.paint) this.endPaint(); else if (this.ui.panel) this.open(null); return }
+    if (k === 'Escape') { if (this.ui.paint) this.endPaint(); else this.open(this.ui.panel ? null : 'pause'); return }
     if (this.ui.panel) return
     if (k === 'KeyE') this.tapped = true
-    if (k === 'KeyM') { this.set({ sound: this.sound.toggle() }); this.voice?.silence(!this.ui.sound); return this.say(this.ui.sound ? 'Sound on' : 'Sound off', 1500) }
+    if (k === 'KeyM') { this.hush(); return this.say(this.ui.sound ? 'Sound on' : 'Sound off', 1500) }
     if (k === 'KeyQ') return this.leave()
     if (k === 'KeyR' && this.activity === 'cricket') { this.bat.role = this.bat.role === 'bat' ? 'bowl' : 'bat'; this.stand(); return }
     if (k === 'KeyF') return this.meetUp()
@@ -819,10 +874,12 @@ export class Game {
     this.meeting = undefined
     this.emote = { anim: id, until: performance.now() + m.ms }
   }
+  /** Turns every sound on or off, voices too. */
+  hush() { this.set({ sound: this.sound.toggle() }); this.voice?.silence(!this.ui.sound) }
   visit(club: string) { this.club = club; this.open('club') }
   /** Opens the list of people, or one player's profile. */
   showPeople(id = '') { this.met = id; this.open('people') }
-  open(panel: Panel) { if (this.ui.panel === 'water' && panel !== 'water') this.water?.closed(); if (!panel && (this.ui.panel === 'news' || this.ui.panel === 'people')) this.newsAt = 0; if (panel) document.exitPointerLock?.(); this.keys.clear(); this.set({ panel }) }
+  open(panel: Panel) { if (this.ui.panel === 'look' && panel !== 'look') void this.tryLook(tidyLook(this.ui.me?.character)); if (this.ui.panel === 'water' && panel !== 'water') this.water?.closed(); if (!panel && (this.ui.panel === 'news' || this.ui.panel === 'people')) this.newsAt = 0; if (panel) document.exitPointerLock?.(); this.keys.clear(); this.set({ panel }) }
   /** The left mouse button, or Space, for whatever the player is doing. */
   private action(down: boolean) {
     if (this.beat) { if (down) this.tap(); return }
@@ -1080,7 +1137,7 @@ export class Game {
     this.due = Math.max(this.due + 1000 / 60, t - 8)
     const ms = Math.min(250, t - this.last || 16.7)
     this.last = t
-    this.step(Math.min(0.05, ms / 1000))
+    this.step(Math.min(0.05, ms / 1000), !this.covered)
     if (document.hidden) return
     this.slow += (Math.min(ms, 100) - this.slow) * 0.04
     this.judge(ms)
@@ -1147,6 +1204,7 @@ export class Game {
       if (now > this.newsAt) void this.readNews()
       if (now - this.lastBeat > 11000 || (at.id !== this.lastPlace && now - this.lastBeat > 1500)) { this.lastPlace = at.id; void this.pulse() }
       this.send(now)
+      this.chart()
       if (now > this.marksAt && at.id === 'garden') void this.readMarks()
       for (const [w, due] of this.paintDue) if (now > due) { this.paintDue.delete(w); void this.fetchWall(w) }
       // One wall every 15 seconds, in turn, in case the news of a drawing got lost
@@ -1537,9 +1595,17 @@ export class Game {
     if (this.activity === 'badminton') { const s = this.shuttle; return { title: 'Badminton', score: `${s.me} : ${s.them}`, note: s.note, help: 'Move under the shuttle and click. A or D to aim, W deep, S short. Q to stop' } }
     return null
   }
+  /** Opens the map around the player and names the places they reach for the first time. */
+  private chart() {
+    const m = this.pin
+    if (m && Math.hypot(m.x - this.pos.x, m.z - this.pos.z) < 6) { this.pin = null; this.say(`You are at ${m.name}`) }
+    const w = this.explore.walk(this.pos.x, this.pos.z)
+    if (w?.done) { this.sound.good(); this.say('You have explored the whole campus. The full map stays open for good', 6000) }
+    else if (w?.found.length && !this.ui.toast) { this.sound.good(); this.say(`New on your map: ${w.found.map((f) => f.name).join(', ')}`) }
+  }
   /** Points the map should show. */
   pins() {
-    return { events: this.venues.map((v) => [v.x, v.z] as [number, number]), job: this.job ? this.job.spots.filter((_, k) => !this.job!.done.has(k)) : [], peers: [...this.peers.values()].filter((o) => o.pos).map((o) => [o.pos.x, o.pos.z] as [number, number]), look: this.look.yaw }
+    return { events: this.venues.map((v) => [v.x, v.z] as [number, number]), job: this.job ? this.job.spots.filter((_, k) => !this.job!.done.has(k)) : [], peers: [...this.peers.values()].filter((o) => o.pos).map((o) => [o.pos.x, o.pos.z] as [number, number]), look: this.look.yaw, pin: this.pin }
   }
   /** Used by tests and the title screen to place the player. */
   teleport(x: number, z: number, yaw = this.yaw, pitch = -0.08, y = 0) { this.floor = 0; this.pos.set(x, floorAt(x, z, y), z); this.yaw = this.look.yaw = yaw; this.look.pitch = pitch; this.cam = this.look.dist; this.vel.set(0, 0, 0) }

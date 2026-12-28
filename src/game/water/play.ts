@@ -16,6 +16,9 @@ export type Host = {
   me(): { id: string; name: string; character: Character }
   make(id: string): Promise<Person>
   modelOf(c: unknown): string
+  /** Whether this player has found the room, and keeping that for good. */
+  found(): boolean
+  find(): void
   blocked(id: string): boolean
   say(text: string): void
   /** Opens or closes the menu for teams and results. */
@@ -33,8 +36,6 @@ type Rival = { who: Soaker; person?: Person; gun?: ReturnType<typeof waterGun>; 
 
 const DELAY = 120 // others are drawn this far behind, so there is nearly always a newer place to move towards
 const REPORT = 66
-const KEY = 'cmrtc-drip'
-const stored = () => { try { return localStorage.getItem(KEY) === 'yes' } catch { return false } }
 const turn = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a))
 
 export class Water {
@@ -98,13 +99,11 @@ export class Water {
 
   // ---------------------------------------------------------------- The way in
   /** Once found, the room stays open to this player for good. */
-  get found() { return this.known || stored() }
-  private known = false
+  get found() { return this.host.found() }
   /** Turning the leaking tap opens the store room for good. */
   discover() {
     const first = !this.found
-    this.known = true
-    try { localStorage.setItem(KEY, 'yes') } catch { /* found again next time */ }
+    this.host.find()
     this.host.sound.pipes()
     if (!first) return this.enter()
     this.host.say('The pipes rumble, and the door gives way')

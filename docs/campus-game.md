@@ -24,6 +24,15 @@ The seating steps drop 1.92 m from the drive to the ground in six steps. Their h
 
 `public/game/people/moves.glb` holds the recorded movements. `people.ts` blends them by speed and places the feet on steps. The recording sets the outside colours and the college's public tour sets the interiors.
 
+## Escape menu and map
+
+- Escape, or Menu on a phone, opens `Pause.tsx`. The live campus keeps going, but the 3D view is not drawn while the menu covers it. Letting go of a captured mouse opens it too, because browsers don't report that Escape.
+- `explore.ts` holds what a player has opened, in squares of 6 metres, and every spot the map can name. A spot's name appears once the player has been there. At 95% the rest opens too. Everything reachable on foot was measured to be enough for that.
+- `chart.ts` draws the map from `plan.ts`, for both the big map and the small round one.
+- Each browser keeps a copy at once and the server joins it with its own (`202612280011_explored.sql`), so a square never closes. Players start where they last were.
+- A hidden thing needs one line in `secrets` in `explore.ts` and one row in `game.secrets`. Never list, count or hint at one a player has not found.
+- Lettering: Black Ops One and Mr Dafoe, SIL Open Font License, in `src/game/fonts`.
+
 ## Added 28 December, evening
 
 - **Auditorium** above the library (level 3): stairs in Block D's tower, stage, seats. `hall` in `plan.ts`, built in `hall.ts`. Its look follows the college tour; the place in the building is a choice.

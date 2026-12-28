@@ -5,7 +5,9 @@ import { Game, greets, moves, type Options, type Ui } from './engine'
 import ClubStall from './ClubStall'
 import Hub from './Hub'
 import Leaderboard from './Leaderboard'
-import { chores, court, edge, foods, ground, library, gym, canteen, hostel, people, pitch, wings } from './plan'
+import { chores, foods, library, gym, canteen, people, wings } from './plan'
+import Pause from './Pause'
+import { Chart, WORLD } from './chart'
 import SignIn from './SignIn'
 import Water from './Water'
 import LinkedIn from './LinkedIn'
@@ -159,7 +161,7 @@ function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Soc
           </p>}
           {ui.live && !s && <p className={css.live}>On now at {ui.live.place}: <b>{ui.live.title}</b></p>}
           <nav className={css.menu}>
-            {touch ? <button onClick={() => game.open('menu')}>Menu{ui.unread + ui.asks > 0 && <span className={css.badge}>{ui.unread + ui.asks}</span>}</button> : links.map((l) => <button key={l.panel} onClick={() => (l.panel === 'people' ? game.showPeople() : game.open(l.panel))}><kbd>{l.key}</kbd> {l.name}{l.count > 0 && <span className={css.badge}>{l.count}</span>}</button>)}
+            {touch ? <button onClick={() => game.open('pause')}>Menu{ui.unread + ui.asks > 0 && <span className={css.badge}>{ui.unread + ui.asks}</span>}</button> : links.map((l) => <button key={l.panel} onClick={() => (l.panel === 'people' ? game.showPeople() : game.open(l.panel))}><kbd>{l.key}</kbd> {l.name}{l.count > 0 && <span className={css.badge}>{l.count}</span>}</button>)}
             {!touch && admin}
           </nav>
           {ui.job && <p className={css.job}>{ui.job.name} <b>{ui.job.done} of {ui.job.total}</b></p>}
@@ -194,17 +196,13 @@ function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Soc
       <Leaderboard open={ui.panel === 'board'} onClose={close} load={load} onPerson={ui.practice ? undefined : person} />
       <Hub open={ui.panel === 'news' || ui.panel === 'people'} onClose={close} tab={ui.panel === 'people' ? 'people' : 'events'} player={ui.panel === 'people' ? game.met : undefined} api={social} />
       {ui.panel === 'club' && game.club && social && <ClubStall club={game.club} client={social} onClose={close} />}
-      {ui.panel === 'menu' && (
-        <Panel title="Menu" close={close}>
-          <div className={css.moves}>{links.map((l) => <button key={l.panel} onClick={() => (l.panel === 'people' ? game.showPeople() : game.open(l.panel))}>{l.name}{l.count > 0 && <span className={css.badge}>{l.count}</span>}</button>)}{admin}</div>
-        </Panel>
-      )}
-      {game.voice && !ui.paint && <MicButton game={game} voice={game.voice} />}
+      {game.voice && !ui.paint && ui.panel !== 'pause' && <MicButton game={game} voice={game.voice} />}
       {ui.panel === 'voice' && (
         <Panel title="Voice" close={close}>
           {game.voice ? <VoicePanel game={game} voice={game.voice} /> : <p>Voice works on the live campus.</p>}
         </Panel>
       )}
+      {ui.panel === 'pause' && <Pause game={game} ui={ui} links={links} touch={touch} signOut={opt.signOut} />}
       {ui.entering && <div className={css.arrive} role="status"><b>{ui.entering}</b></div>}
       {ui.panel === 'look' && <Wardrobe game={game} ui={ui} />}
       {ui.panel === 'mark' && <MarkForm game={game} ui={ui} close={close} />}
@@ -247,7 +245,7 @@ function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Soc
       {ui.panel === 'help' && (
         <Panel title="How to play" close={close}>
           <ul className={css.keys}>
-            {(touch ? [['Left circle', 'Move, push further to run'], ['Drag', 'Look around'], ['Use', 'Start what is beside you'], ['Greet', 'Greet someone beside you'], ['Emote', 'Wave, clap, dance'], ['Stop', 'End a sport or stand up']] : [['W A S D', 'Move'], ['Shift', 'Sprint'], ['C', 'Walk slowly'], ['Space', 'Jump'], ['Mouse', 'Look, click to play a shot'], ['E', 'Use or start'], ['Q', 'Stop or stand up'], ['F', 'Greet someone beside you'], ['B', 'Emotes, or press 1 to 6'], ['J', 'Chores'], ['Tab', 'Leaderboard'], ['N', 'Notice board'], ['P', 'People'], ['M', 'Sound'], ...(ui.practice ? [] : [['T', 'Chat'], ['V', 'Mic on or off'], ['K', 'Voice, teams and muting']]), ['H', 'This help']]).map(([k, t]) => <li key={k}><kbd>{k}</kbd> {t}</li>)}
+            {(touch ? [['Left circle', 'Move, push further to run'], ['Drag', 'Look around'], ['Use', 'Start what is beside you'], ['Greet', 'Greet someone beside you'], ['Emote', 'Wave, clap, dance'], ['Stop', 'End a sport or stand up']] : [['W A S D', 'Move'], ['Shift', 'Sprint'], ['C', 'Walk slowly'], ['Space', 'Jump'], ['Mouse', 'Look, click to play a shot'], ['E', 'Use or start'], ['Q', 'Stop or stand up'], ['F', 'Greet someone beside you'], ['B', 'Emotes, or press 1 to 6'], ['J', 'Chores'], ['Esc', 'Menu, map, save and leave'], ['Tab', 'Leaderboard'], ['N', 'Notice board'], ['P', 'People'], ['M', 'Sound'], ...(ui.practice ? [] : [['T', 'Chat'], ['V', 'Mic on or off'], ['K', 'Voice, teams and muting']]), ['H', 'This help']]).map(([k, t]) => <li key={k}><kbd>{k}</kbd> {t}</li>)}
           </ul>
           <p>Time on campus earns points. Cricket, football, basketball and badminton pay 5 tokens a minute, which buy food in the canteen. Food restores energy.</p>
           <p>Press L to change your look, three times in all. The wall of remembrance at the south end takes one name plate from you, for good. The library opens at level 2. The gym and the auditorium above the library open at level 3. Blocks A, B and C have club stalls in their courtyards, and stairs and a lift to the upper floors. A campus day lasts 15 minutes.</p>
@@ -358,28 +356,25 @@ function Chat({ game, ui }: { game: Game; ui: Ui }) {
 function Map({ game }: { game: Game }) {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
-    const cv = ref.current!, c = cv.getContext('2d')!, R = cv.width / 2, k = 2.9
+    const cv = ref.current!, c = cv.getContext('2d')!, R = cv.width / 2, k = 2.9, chart = new Chart(game.explore, game.campus.trees, 2)
     const draw = () => {
-      const { job, peers, look, events } = game.pins(), { x, z } = game.pos
+      if (game.covered) return
+      const { job, peers, look, events, pin } = game.pins(), { x, z } = game.pos
       c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, R * 2, R * 2)
       c.save(); c.beginPath(); c.arc(R, R, R, 0, 7); c.clip()
-      c.fillStyle = '#4c5a3c'; c.fillRect(0, 0, R * 2, R * 2)
+      c.fillStyle = '#15171a'; c.fillRect(0, 0, R * 2, R * 2)
       // Up on the map is the way the camera faces
       c.translate(R, R); c.rotate(look); c.scale(-k, -k); c.translate(-x, -z)
-      const rect = (r: readonly number[], f: string) => { c.fillStyle = f; c.fillRect(r[0], r[2], r[1] - r[0], r[3] - r[2]) }
-      rect(ground, '#a37b58'); rect([-9, 13, edge[2], edge[3]], '#b9b4aa'); rect([-140, 13, -153, -149], '#b9b4aa')
-      rect([court.x - court.w / 2, court.x + court.w / 2, court.z - court.l / 2, court.z + court.l / 2], '#3f8f7d')
-      rect([pitch.x - 1.5, pitch.x + 1.5, pitch.z - 10, pitch.z + 10], '#d9c9a0')
-      for (const w of wings) rect(w.rect, '#eef0f1')
-      rect(library, '#3b78c4'); rect(gym, '#a1503a'); rect(canteen, '#c9c2b0'); rect(hostel, '#8aa0b4')
-      c.strokeStyle = '#2b2f2c'; c.lineWidth = 1.2; c.strokeRect(edge[0], edge[2], edge[1] - edge[0], edge[3] - edge[2])
-      for (const [px, pz] of peers) { c.fillStyle = '#7fd0ff'; c.beginPath(); c.arc(px, pz, 1.9, 0, 7); c.fill() }
+      // The same picture as the big map, so what is not explored stays dark here too
+      c.save(); c.scale(-1, -1); c.drawImage(chart.refresh(), -WORLD.x1, -WORLD.z1, WORLD.x1 - WORLD.x0, WORLD.z1 - WORLD.z0); c.restore()
+      for (const [px, pz] of peers) if (game.explore.lit(px, pz)) { c.fillStyle = '#7fd0ff'; c.beginPath(); c.arc(px, pz, 1.9, 0, 7); c.fill() }
       c.restore()
       // Labels and markers stay upright, and far markers sit on the rim
       const at = (px: number, pz: number): [number, number] => { const dx = -(px - x) * k, dz = -(pz - z) * k; return [R + dx * Math.cos(look) - dz * Math.sin(look), R + dx * Math.sin(look) + dz * Math.cos(look)] }
       c.font = '600 19px "Barlow Semi Condensed", Barlow, system-ui, sans-serif'; c.textAlign = 'center'
-      for (const w of [...wings, { id: 'D', rect: library }, { id: 'Gym', rect: gym }, { id: 'Food', rect: canteen }]) { const [a, b] = at((w.rect[0] + w.rect[1]) / 2, (w.rect[2] + w.rect[3]) / 2); if (Math.hypot(a - R, b - R) < R - 14) { c.fillStyle = '#10130f'; c.fillText(w.id.startsWith('block-') ? w.id.slice(6).toUpperCase() : w.id, a, b + 6) } }
-      for (const [tone, [px, pz]] of [...events.map((e) => ['#d2333f', e] as const), ...job.map((e) => ['#f4c343', e] as const)]) { let [a, b] = at(px, pz); const d = Math.hypot(a - R, b - R), m = R - 12; if (d > m) { a = R + ((a - R) / d) * m; b = R + ((b - R) / d) * m } c.fillStyle = tone; c.strokeStyle = '#1c1607'; c.lineWidth = 2; c.beginPath(); c.arc(a, b, 8, 0, 7); c.fill(); c.stroke() }
+      const known = new Set(game.explore.known().map((s) => s.id))
+      for (const w of [...wings.map((w) => ({ ...w, spot: w.id as string })), { id: 'D', rect: library, spot: 'library' }, { id: 'Gym', rect: gym, spot: 'gym' }, { id: 'Food', rect: canteen, spot: 'canteen' }]) if (known.has(w.spot)) { const [a, b] = at((w.rect[0] + w.rect[1]) / 2, (w.rect[2] + w.rect[3]) / 2); if (Math.hypot(a - R, b - R) < R - 14) { c.fillStyle = '#10130f'; c.fillText(w.id.startsWith('block-') ? w.id.slice(6).toUpperCase() : w.id, a, b + 6) } }
+      for (const [tone, [px, pz]] of [...events.map((e) => ['#d2333f', e] as const), ...job.map((e) => ['#f4c343', e] as const), ...(pin ? [['#0fae60', [pin.x, pin.z] as const] as const] : [])]) { let [a, b] = at(px, pz); const d = Math.hypot(a - R, b - R), m = R - 12; if (d > m) { a = R + ((a - R) / d) * m; b = R + ((b - R) / d) * m } c.fillStyle = tone; c.strokeStyle = '#1c1607'; c.lineWidth = 2; c.beginPath(); c.arc(a, b, 8, 0, 7); c.fill(); c.stroke() }
       c.translate(R, R); c.rotate(look - game.yaw); c.fillStyle = '#fff'; c.strokeStyle = '#141b19'; c.lineWidth = 3; c.beginPath(); c.moveTo(0, -13); c.lineTo(9, 10); c.lineTo(0, 5); c.lineTo(-9, 10); c.closePath(); c.stroke(); c.fill()
     }
     draw()

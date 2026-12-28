@@ -301,8 +301,29 @@ begin
  perform pg_temp.act(3);
  perform pg_temp.fails($q$select public.game_admin_erase('00000000-0000-4000-8000-000000000005','Wrong')$q$,'Type the name%');
  insert into game.admin_log(admin,action,target) values(auth.uid(),'ban','Checker Dee Kumar'),(auth.uid(),'new event','Checker Dee');
+ -- The opened map, the last spot and secrets
+ perform pg_temp.act(2);
+ perform pg_temp.want(public.game_explored()->'cells'='null' and public.game_explored()->'finds'='[]','nobody starts with an open map');
+ perform public.game_explore(rpad('11',2112,'0'));
+ perform pg_temp.want(public.game_explore(lpad('1',2112,'0'))#>>'{}'='11'||lpad('1',2110,'0'),'the map only ever opens');
+ perform public.game_explore(repeat('0',2112));
+ perform pg_temp.want(public.game_explored()->>'cells'='11'||lpad('1',2110,'0'),'an empty map closes nothing');
+ for i in 1..4 loop perform pg_temp.fails(format('select public.game_explore(%L)',(array['1',repeat('1',2113),repeat('x',2112),null])[i]),'Invalid map');end loop;
+ update game.players set x=0,z=-5,seen=clock_timestamp(),arrives=clock_timestamp() where id=auth.uid();
+ perform pg_temp.fails($q$select public.game_find('pump-room')$q$,'There is nothing here');
+ update game.players set x=26,z=-131,seen=clock_timestamp()-interval '2 minutes' where id=auth.uid();
+ perform pg_temp.fails($q$select public.game_find('pump-room')$q$,'You are not there yet');
+ update game.players set seen=clock_timestamp() where id=auth.uid();
+ perform pg_temp.fails($q$select public.game_find('other')$q$,'There is nothing here');
+ perform public.game_find('pump-room');
+ perform pg_temp.want(public.game_find('pump-room')='["pump-room"]' and public.game_explored()->'finds'='["pump-room"]' and (public.game_explored()->>'x')::numeric=26,'a secret is found once, beside it, and kept with the last spot');
+ perform pg_temp.act(5);
+ perform public.game_explore(repeat('1',2112));
+ perform pg_temp.want(public.game_explored()->'finds'='[]' and (select e.cells::text from game.explored e where e.player='00000000-0000-4000-8000-000000000002')<>repeat('1',2112),'maps and secrets belong to one player');
+ perform pg_temp.act(3);
  perform public.game_admin_erase('00000000-0000-4000-8000-000000000005','Checker Dee');
  perform pg_temp.want(not exists(select 1 from auth.users where id='00000000-0000-4000-8000-000000000005') and not exists(select 1 from game.players where name='Checker Dee')
+ and not exists(select 1 from game.explored e where e.player='00000000-0000-4000-8000-000000000005')
  and (select array_agg(l.action||' '||l.target order by l.id) from game.admin_log l where l.target||l.reason ~ 'Checker D')=array['ban Checker Dee Kumar','new event Checker Dee'],'the owner can erase a player for good, and only their rows');
  perform pg_temp.act(5);
  perform pg_temp.fails('select public.game_me()','Sign in first');
