@@ -816,8 +816,8 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
     for (const s of [-1, 1]) { k.box('white', x + s * half - 0.2, x + s * half + 0.2, 0, 5.8, z - 0.2, z + 0.2, true); k.box('yellow', x + s * half - 0.24, x + s * half + 0.24, 0, 0.5, z - 0.24, z + 0.24) }
     k.box('maroon', x - half - 0.35, x + half + 0.35, 3.85, 5.95, z - 0.14, z + 0.14); k.box('lamp', x - half, x + half, 3.8, 3.85, z - 0.1, z + 0.1)
     for (const [side, ry] of [[1, 0], [-1, Math.PI]]) {
-      put(sign(name, w - 0.2, 1.15, { fg: '#ffffff', bg: '#7a1822', glow: true }), x, 5.22, z + side * 0.15, ry)
-      put(sign(sub, w - 0.7, 0.55, { fg: '#2a1c10', bg: '#f2c14e', glow: true }), x, 4.24, z + side * 0.15, ry)
+      put(sign(name, w - 0.2, 1.15, { fg: '#ffffff', bg: '#7a1822', glow: true }), x, 5.22, z + side * 0.22, ry)
+      put(sign(sub, w - 0.7, 0.55, { fg: '#2a1c10', bg: '#f2c14e', glow: true }), x, 4.24, z + side * 0.22, ry)
     }
     lamps.push({ x, y: 3.6, z: z + 0.4, color: 0xffe2b8, power: 14, always: false })
     k.box('redporch', x - door.w / 2, x + door.w / 2, 0.004, 0.016, door.z + (door.y ? 3.3 : 0), z)
