@@ -7,7 +7,7 @@ const TICK = 100 // everyone's movement goes out together, ten times a second
 const FULL = 60
 const WAITING = 100 // connections that have not finished signing in
 const SPEED = 12 // metres a second; sprinting is 7.5
-const anims = new Set(['idle', 'walk', 'run', 'jump', 'wave', 'sit', 'lift', 'sweep', 'throw', 'clap', 'cheer', 'dance', 'laugh', 'stretch', 'talk', 'shake', 'five', 'bump'])
+const anims = new Set(['idle', 'walk', 'run', 'jump', 'wave', 'sit', 'lift', 'sweep', 'throw', 'clap', 'cheer', 'dance', 'laugh', 'stretch', 'talk', 'shake', 'five', 'bump', 'namaste'])
 const greets = new Set(['shake', 'five', 'bump', 'dance'])
 const activities = new Set(['cricket', 'football', 'basketball', 'badminton', 'weights', 'treadmill', 'spot', 'study', 'class'])
 const walls = new Set(['wall-gate', 'wall-east', 'wall-court', 'wall-block-a'])
@@ -190,6 +190,11 @@ export class Campus extends DurableObject {
     if (who && who.status !== 'active') {
       this.remove(p)
       p.ws.close(4001, 'Removed')
+    } else if (who && this.players.get(p.id) === p && JSON.stringify([who.name, who.character]) !== JSON.stringify([p.name, p.character])) {
+      // New clothes or a corrected name reach everyone without reconnecting
+      p.name = who.name
+      p.character = who.character
+      if (p.shown) this.send({ k: 'peers', t: Date.now(), left: [], join: [card(p)], s: [] })
     }
   }
   // undefined means Supabase could not be reached, which is not a reason to remove anyone.
