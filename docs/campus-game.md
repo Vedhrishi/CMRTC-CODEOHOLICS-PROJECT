@@ -20,7 +20,15 @@ F greets the closest person. Campus people answer at once; another player sees a
 
 The seating steps drop 1.92 m from the drive to the ground in six steps. Their height is a guess, since the recording is aerial.
 
+`nights.ts` holds what glows after dark: lamp pools and uplights, the light strips, the CMR logo over Block B and the main gate, four masts round the ground, and the midnight crackers. It adds no real lights, so nothing is prepared again when night falls. The lamps and the logo come on at 6 PM (`lampsAt` in `sky.ts`). The show starts at midnight on the campus clock, at about 12, 27, 42 and 57 minutes past each hour in India, and runs for 50 seconds from a fixed seed, so everyone sees the same crackers. Phones draw half the sparks. The logo's and masts' places are guesses.
+
 `public/game/people/moves.glb` holds the recorded movements. `people.ts` blends them by speed and places the feet on steps. The recording sets the outside colours and the college's public tour sets the interiors.
 
 The CodeOHolics members room (`members.ts`) is behind the stage in Block B, through a double door in the courtyard's back wall. Anyone can walk in. An admin approves members under "Members room" on the dashboard, and each member can then write their own name on one of 40 seats, for good. The database enforces this (`202612280013_members.sql`, checked by `supabase/members_check.sql`). In the practice game everyone is a member. The room's place and size are a guess.
 
+## Added 28 December, evening
+
+- **Auditorium** above the library (level 3): stairs in Block D's tower, stage, seats. `hall` in `plan.ts`, built in `hall.ts`. Its look follows the college tour; the place in the building is a choice.
+- **Remembrance garden** at the south end: one permanent name plate per player (`garden`, `markWalls` in `plan.ts`; `garden.ts`).
+- **Look** (L): colours, glasses, cap, bag, pattern and ID card (`looks.ts`, `Wardrobe.tsx`). Three saved changes, enforced by the server once migration 0012 is loaded. `public/game/people/*-parts.png` tell the shader which part of each texture is which.
+- **Classroom doors** swing open and walk you in (`classDoors`).

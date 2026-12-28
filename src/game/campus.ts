@@ -30,7 +30,7 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
   /** One recessed window. out is the direction the wall faces, c the wall's outer plane. */
   let count = 0
   const window = (axis: Axis, c: number, out: number, a: number, y: number, w: number, h: number, o: { glass?: string; surround?: string; ledge?: boolean; bars?: number } = {}) => {
-    const g = o.glass ?? (++count * 7919) % 10 < 3 ? o.glass ?? 'litglass' : 'glass'
+    const g = o.glass ?? (++count * 7919) % 10 < 5 ? o.glass ?? 'litglass' : 'glass'
     const a0 = a - w / 2, a1 = a + w / 2, y1 = y + h, at = c - out * 0.16
     k.slab(axis, g, a0, a1, y, y1, at, at - out * 0.02)
     const bar = (p: number, q: number, r: number, s: number) => k.slab(axis, 'frame', p, q, r, s, at, at + out * 0.05)
@@ -94,7 +94,7 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
       for (const z of [s0 + 0.35, s1 - 0.35]) { k.box('white', 13.4, 14.2, 0, 0.9, z - 0.4, z + 0.4, true); k.cylinder('white', 13.8, z, 0.9, 4.3, 0.32, 0.27, 20) }
       k.box('redporch', x0 - 0.06, x0 - 0.01, 0, 4.3, zc - 5.6, zc - 2.7); k.box('redporch', x0 - 0.06, x0 - 0.01, 0, 4.3, zc + 2.7, zc + 5.6)
       k.box('redporch', p0 - 0.4, p1, 0.005, 0.03, s0, s1)
-      put(sign('BLOCK-B', 5, 0.6, { bg: '#9b1f2a', sub: undefined }), p0 - 0.22, 4.52, zc, -Math.PI / 2)
+      put(sign('BLOCK-B', 5, 0.6, { bg: '#9b1f2a', glow: true }), p0 - 0.22, 4.52, zc, -Math.PI / 2)
       put(sign('CMR TECHNICAL CAMPUS', 5.4, 0.5, { fg: '#f2e6c8', bg: '#5a1c1f' }), x0 - 0.5, 3.62, zc, -Math.PI / 2)
       lamps.push({ x: 10.5, y: 4, z: zc, color: 0xffe2b8, power: 16, always: false })
       // Tall columns at the wing's corners
@@ -110,7 +110,7 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
       k.box('white', x0 - 3.4, x0, 3.12, 3.45, zc - 4, zc + 4); k.box('maroon', x0 - 3.46, x0 - 3.4, 3.05, 3.65, zc - 4.05, zc + 4.05)
       k.box('maroon', x0 - 3.4, x0, 3.05, 3.65, zc - 4.06, zc - 4); k.box('maroon', x0 - 3.4, x0, 3.05, 3.65, zc + 4, zc + 4.06)
       for (const z of [zc - 3.7, zc + 3.7]) k.box('white', x0 - 3.2, x0 - 2.8, 0, 3.12, z - 0.2, z + 0.2, true)
-      put(sign(wing.name.toUpperCase().replace(' ', '-'), 3.6, 0.46, {}), x0 - 3.47, 3.35, zc, -Math.PI / 2)
+      put(sign(wing.name.toUpperCase().replace(' ', '-'), 3.6, 0.46, { glow: true }), x0 - 3.47, 3.35, zc, -Math.PI / 2)
       k.quad('brick', [6, 0.025, zc + 5.4], [x0, 0.025, zc + 2.9], [x0, 0.025, zc - 2.9], [6, 0.025, zc - 5.4])
       lamps.push({ x: x0 - 1.8, y: 2.9, z: zc, color: 0xffe2b8, power: 10, always: false })
     }
@@ -240,7 +240,7 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
   })
   k.zone = 'block-a'
   // North end sign and the sheet-roofed sheds at its foot
-  const board = new THREE.Group(); board.add(sign('CMR TECHNICAL CAMPUS', 38, 2.6, { bg: '#2b2a2c', fg: '#e9ecef', logo: true }))
+  const board = new THREE.Group(); board.add(sign('CMR TECHNICAL CAMPUS', 38, 2.6, { bg: '#2b2a2c', fg: '#e9ecef', logo: true, glow: true }))
   put(board, 38, STOREY * 5 + 0.35, -5.6, 0); k.box('dark', 19, 57, H - 1, H + 1.7, -5.95, -5.66)
   for (const [a, b, y] of [[33, 47, 3], [48.5, 59, 2.6]]) { k.quad('rust', [a, y - 0.5, -1.6], [b, y - 0.5, -1.6], [b, y, -5.8], [a, y, -5.8]); for (const x of [a + 0.2, (a + b) / 2, b - 0.2]) k.cylinder('charcoal', x, -1.8, 0, y - 0.5, 0.05, 0.05, 8, true) }
 
@@ -340,7 +340,7 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
     // Canopy, name and the black steps
     k.box('white', xc - 6.5, xc + 6.5, 3.95, 4.3, z1, z1 + 4.2, false, true); k.box('maroon', xc - 6.55, xc + 6.55, 3.85, 4.85, z1 + 4.2, z1 + 4.3, false, true); k.box('trim', xc - 6.6, xc + 6.6, 4.85, 4.95, z1, z1 + 4.35)
     for (const s of [-1, 1]) { k.box('maroon', xc + s * 6.5 - 0.05, xc + s * 6.5 + 0.05, 3.85, 4.85, z1, z1 + 4.2); k.box('steelblue', xc + s * 6.1 - 0.4, xc + s * 6.1 + 0.4, 0, 4, z1 + 0.1, z1 + 1.2, true) }
-    put(sign('BLOCK-D', 5.2, 0.8, {}), xc, 4.36, z1 + 4.32, 0); k.box('black', xc - 3, xc + 3, P + 2.7, P + 3.15, z1, z1 + 0.05); put(sign('CENTRAL LIBRARY', 4.6, 0.36, { fg: '#e8d9b0' }), xc, P + 2.93, z1 + 0.06, 0)
+    put(sign('BLOCK-D', 5.2, 0.8, { glow: true }), xc, 4.36, z1 + 4.32, 0); k.box('black', xc - 3, xc + 3, P + 2.7, P + 3.15, z1, z1 + 0.05); put(sign('CENTRAL LIBRARY', 4.6, 0.36, { fg: '#e8d9b0' }), xc, P + 2.93, z1 + 0.06, 0)
     for (let q = 0; q < 5; q++) k.box('black', xc - 6.5, xc + 6.5, 0, P - q * 0.15, z1 + 1.3 + q * 0.38 - 0.38, z1 + 1.3 + q * 0.38)
     k.box('black', xc - 6.5, xc + 6.5, 0, P, z1 - 0.3, z1 + 0.95)
     lamps.push({ x: xc, y: 3.6, z: z1 + 2.4, color: 0xffe2b8, power: 18, always: false })
@@ -398,7 +398,7 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
     k.box('white', g0 - 0.2, g1 + 0.2, 2.9, 3.9, z1 + 2.4, z1 + 2.6); k.box('concrete', g0 - 0.2, g1 + 0.2, 2.8, 2.95, z1, z1 + 2.6, false, true)
     for (let b = 0; b < n; b++) { const a = g0 + (b + 0.5) * s; if (Math.abs(a - xc) > 3) window('x', z1 + 0.18, 1, a, 0.9, 3.4, 1.6, { bars: 5 }); window('x', z1 + 0.18, 1, a, 3.6, 3.6, 1.3, { bars: 5 }) }
     lamps.push({ x: xc, y: 2.5, z: z1 + 1.6, color: 0xffe2b8, power: 12, always: false })
-    put(sign('GYM & BADMINTON', 6, 0.6, {}), xc, 5.7, z1 + 2.92, 0)
+    put(sign('GYM & BADMINTON', 6, 0.6, { glow: true }), xc, 5.7, z1 + 2.92, 0)
     // Ends with tall blue strips, plain back, shallow curved roof
     const ends = (c: number, out: number) => { const h: Hole[] = []; for (let b = 0; b < 6; b++) for (const [y, hh] of [[1, 2.6], [4.4, 2.8], [8, 2.6]]) h.push(window('z', c, out, z0 + 4 + b * 4.4, y, 1.3, hh, { glass: 'darkglass', bars: 2, surround: 'white' })); k.wall('z', 'grey', z0, z1, 0, T, c, c - out * 0.3, h) }
     ends(x0, -1); ends(x1, 1); k.wall('x', 'grey', x0, x1, 0, T, z0, z0 + 0.3, [])

@@ -30,7 +30,7 @@ type Save = Player & { beatAt: number; day: string; art: Drawing[]; mark?: Mark;
 export function practice(): Backend {
   const fresh = (): Save => ({
     id: 'you', name: null, character: null, level: 1, xp: 0, points: 0, tokens: 0, energy: 100, stats: { strength: 0, stamina: 0, agility: 0 },
-    choresToday: {}, tired: false, status: 'active', reason: '', admin: false, serverTime: Date.now(), beatAt: 0, day: '', art: [],
+    choresToday: {}, changesLeft: 3, tired: false, status: 'active', reason: '', admin: false, serverTime: Date.now(), beatAt: 0, day: '', art: [],
   })
   let s = fresh()
   try { s = { ...s, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') } } catch { /* storage is off, play without saving */ }
@@ -97,7 +97,14 @@ export function practice(): Backend {
       return { id }
     },
     reportGraffiti: async (id) => { s.art = s.art.filter((d) => d.id !== id); out(); return null },
-    setLook: async (looks) => { s.character = looks; return out() },
+    setLook: async (looks) => {
+      const tidy = (c: Character | null) => JSON.stringify(Object.entries(c ?? {}).filter(([, v]) => v && v !== 'none').sort())
+      if (tidy(looks) === tidy(s.character)) return out()
+      const left = s.changesLeft ?? 3
+      if (!left) throw Error('You have used all three character changes')
+      s.character = looks; s.changesLeft = left - 1
+      return out()
+    },
     marks: async () => (s.mark ? [s.mark] : []),
     leaveMark: async ({ text, color }) => {
       if (s.mark) throw Error('You have already left your mark. It stays for good.')
