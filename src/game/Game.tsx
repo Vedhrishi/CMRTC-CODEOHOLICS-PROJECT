@@ -118,7 +118,7 @@ function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Soc
   const me = ui.me
   if (!me) return null
   const s = ui.sport, water = game.water && <Water water={game.water} open={ui.panel === 'water'} close={close} touch={touch} locked={ui.locked} stick={game.stick} />
-  if (ui.panel === null && game.water?.on) return <>{water}<p className={css.toast} role="status">{ui.toast}</p></>
+  if (ui.panel === null && game.water?.on) return <>{water}{game.voice && <MicButton game={game} voice={game.voice} />}<p className={css.toast} role="status">{ui.toast}</p></>
   const links = [
     { panel: 'jobs' as const, key: 'J', name: 'Chores', count: 0 },
     { panel: 'news' as const, key: 'N', name: 'Notice board', count: ui.unread },

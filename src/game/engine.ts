@@ -593,7 +593,7 @@ export class Game {
     on(el, 'contextmenu', (e: Event) => e.preventDefault())
   }
   private press(k: string) {
-    if (this.water?.on) { if (k === 'Space') this.water.jump(); else if (k === 'KeyM') this.set({ sound: this.sound.toggle() }); return }
+    if (this.water?.on) { if (k === 'Space') this.water.jump(); else if (k === 'KeyV') this.voice?.toggle(); else if (k === 'KeyM') { this.set({ sound: this.sound.toggle() }); this.voice?.silence(!this.ui.sound) } return }
     if (this.water?.ui.invite && !this.ui.panel && (k === 'KeyY' || k === 'KeyX')) return this.water.answer(k === 'KeyY')
     if (k === 'Tab') return this.open(this.ui.panel === 'board' ? null : 'board')
     if (k === 'KeyJ') return this.open(this.ui.panel === 'jobs' ? null : 'jobs')
