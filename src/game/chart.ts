@@ -1,5 +1,5 @@
 import { GRID, seats, type Explored } from './explore'
-import { canteen, court, edge, goal, ground, gym, hostel, library, liftAt, pitch, shed, wings, type Rect } from './plan'
+import { canteen, court, edge, garden, markWalls, MARKS, goal, ground, gym, hostel, library, liftAt, pitch, shed, wings, type Rect } from './plan'
 
 /** Draws the campus from above, with everything the player has not explored dark, grey and blurred. */
 
@@ -71,7 +71,7 @@ const path = (c: CanvasRenderingContext2D, r: Rect) => c.rect(r[0], r[2], r[1] -
 
 function outlines(c: CanvasRenderingContext2D) {
   c.strokeStyle = 'rgba(214,218,224,.2)'; c.lineWidth = 0.55
-  c.beginPath(); for (const r of [...buildings, ...yards, ground]) path(c, r); c.stroke()
+  c.beginPath(); for (const r of [...buildings, ...yards, ground, garden]) path(c, r); c.stroke()
   c.strokeStyle = 'rgba(214,218,224,.09)'; c.beginPath(); for (const r of lanes) path(c, r); c.stroke()
   c.strokeStyle = 'rgba(214,218,224,.32)'; c.lineWidth = 0.8; c.strokeRect(edge[0], edge[2], edge[1] - edge[0], edge[3] - edge[2])
 }
@@ -114,6 +114,9 @@ function draw(c: CanvasRenderingContext2D, trees: Tree[]) {
   }
   yards.forEach((r, k) => { box(r, wings[k].id === 'block-b' ? '#d8cbb2' : '#93c063'); c.strokeStyle = '#a9b5ae'; c.lineWidth = 0.5; c.strokeRect(r[0], r[2], r[1] - r[0], r[3] - r[2]) })
   roof(library, '#4b8fdc', '#8fc0f5'); roof(gym, '#b5573d', '#dd8a6e'); roof(canteen, '#f0c35c', '#fbe2a4')
+  // The remembrance garden and its two walls of names
+  box(garden, '#9fd07a'); c.strokeStyle = '#e9e2cf'; c.lineWidth = 0.8; c.strokeRect(garden[0], garden[2], garden[1] - garden[0], garden[3] - garden[2])
+  for (const w of markWalls) { const long = w.panels * MARKS.panel; box(w.ry === 0 ? [w.x, w.x + long, w.z - 0.6, w.z + 0.6] : [w.x - 0.6, w.x + 0.6, w.z, w.z + long], '#7d6a58') }
   for (const [x, z] of seats) box([x - 0.5, x + 0.5, z - 1.1, z + 1.1], '#8a5a34')
   c.strokeStyle = '#7b5b46'; c.lineWidth = 1; c.strokeRect(edge[0], edge[2], edge[1] - edge[0], edge[3] - edge[2])
   box([-7.4, 7.4, -1.6, 1.6], '#3a3d42'); box([-163, -154, -0.8, 0.8], '#3a3d42')

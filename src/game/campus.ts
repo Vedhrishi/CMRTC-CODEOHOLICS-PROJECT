@@ -2,8 +2,9 @@ import * as THREE from 'three'
 import { Kit, type Axis, type Box, type Hole } from './kit'
 import { canvasTexture, sign, type Materials } from './materials'
 import { buildStalls } from './stalls'
+import { buildGarden } from './garden'
 import { buildHall } from './hall'
-import { canteen, court, edge, frontD, frontK, ground, GROUND_Y, gym, hall, heightAt, hostel, inside, liftAt, library, pitch, PLINTH, shed, soilAt, STEPS, STOREY, tower, towerDoor, wings, type Rect } from './plan'
+import { canteen, classDoors, court, edge, frontD, frontK, ground, GROUND_Y, garden, gym, hall, heightAt, hostel, inside, liftAt, library, pitch, PLINTH, shed, soilAt, STEPS, STOREY, tower, towerDoor, wings, type Rect } from './plan'
 
 export type Lamp = { x: number; y: number; z: number; color: number; power: number; always: boolean }
 export type Campus = {
@@ -194,6 +195,11 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
       k.box('beam', x0 + 0.3, q1, top - 0.45, top, zc + s * 1.9 - 0.15, zc + s * 1.9 + 0.15)
       const door = zc + s * 8, z2 = s < 0 ? z0 + 0.3 : z1 - 0.3, lo = Math.min(a, z2), hi = Math.max(a, z2)
       k.wall('z', 'room', lo, hi, 0, top, q0, q1, [{ a0: door - 0.65, a1: door + 0.65, y0: 0, y1: 2.3 }])
+      k.solid(q0, q1, 0, 2.3, door - 0.65, door + 0.65)
+      for (const e2 of [door - 0.72, door + 0.65]) k.box('darkwood', q0 - 0.02, q1 + 0.04, 0, 2.37, e2, e2 + 0.07)
+      k.box('darkwood', q0 - 0.02, q1 + 0.04, 2.3, 2.37, door - 0.65, door + 0.65, false, true)
+      const room2 = classDoors.find((d) => d.block === wing.id && Math.abs(d.z - door) < 0.1)!
+      put(sign(room2.name.split(', ')[1].toUpperCase(), 1.1, 0.26, { bg: '#1f3e63', fg: '#ffffff', font: 'Arial' }), q1 + 0.05, 2.55, door, Math.PI / 2)
       k.slab('z', 'dado', lo, hi, 0.1, 1.15, q1, q1 + 0.012); k.slab('z', 'maroonwood', door + 0.7, door + 1.9, 0.03, 2.25, q1 + 0.02, q1 + 0.07)
       k.box('tile', x0 + 0.3, q0, 0, 0.02, lo, hi)
       // Corridor's far side, where it runs past the solid part of the block
@@ -507,7 +513,7 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
   let seed = 41
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
   // Nothing grows through a roof
-  const covered = [...wings.map((w) => w.rect), library, gym, canteen, hostel, shed]
+  const covered = [...wings.map((w) => w.rect), library, gym, canteen, hostel, shed, garden]
   const tree = (x: number, z: number, s = 1, solid = true) => { if (covered.some((r) => inside(r, x, z, 2.6))) return; trees.push({ kind: rnd() < 0.55 ? 'tree-a' : 'tree-b', x, z, s: s * (0.85 + rnd() * 0.35), r: rnd() * 6 }); if (solid) k.solid(x - 0.25, x + 0.25, -1, 6, z - 0.25, z + 0.25) }
   // The drive has a thick line of trees with a hedge under it. Each tree is two crowns turned against each other.
   for (const z of [-8, -14.5, -21, -31.5, -38, -44.5, -52.5, -59, -65, -90, -96.5, -103, -108.5, -116.5, -123, -129.5, -136, -143]) {
@@ -591,6 +597,7 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
     const t = new THREE.Mesh(g, terrain); t.receiveShadow = true; t.name = 'terrain'; group.add(t)
   }
 
+  buildGarden(k, put, lamps, trees as never[], (x, z, r) => prop('painted_wooden_bench', x, z, 1, r))
   // Doors that open at a level. Each is a glass pair across the entrance.
   const doors = {
     library: [k.solid(-53.4, -48.6, PLINTH, PLINTH + 3, frontD - 0.3, frontD, 'door')],

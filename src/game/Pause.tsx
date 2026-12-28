@@ -131,8 +131,8 @@ function Leave({ game, ui, Line, back, out }: { game: Game; ui: Ui; Line: (p: { 
   )
 }
 
-const tone: Record<Spot['kind'], string> = { place: '#ff8fd0', sport: '#ffd25e', board: '#9be7ff', wall: '#ffb07a', stall: '#c9b6ff', secret: '#7dffb0' }
-const groups: [Spot['kind'], string][] = [['secret', 'Secrets'], ['place', 'Places'], ['sport', 'Sport'], ['board', 'Notice boards'], ['wall', 'Painting walls'], ['stall', 'Club stalls']]
+const tone: Record<Spot['kind'], string> = { place: '#ff8fd0', sport: '#ffd25e', board: '#9be7ff', wall: '#ffb07a', class: '#f4f4f4', stall: '#c9b6ff', secret: '#7dffb0' }
+const groups: [Spot['kind'], string][] = [['secret', 'Secrets'], ['place', 'Places'], ['sport', 'Sport'], ['board', 'Notice boards'], ['wall', 'Painting walls'], ['class', 'Classrooms'], ['stall', 'Club stalls']]
 
 /** The full campus map: drag, zoom, look up a spot and mark it. */
 function Chartroom({ game, touch, share, back }: { game: Game; touch: boolean; share: number; back: () => void }) {
@@ -160,7 +160,7 @@ function Chartroom({ game, touch, share, back }: { game: Game; touch: boolean; s
     // What is under the pointer stays there
     v.tx -= dx / was - dx / v.tk; v.tz -= dy / was - dy / v.tk; hold()
   }, [hold])
-  const look = useCallback((s: Spot) => { const v = view.current; pick(s); v.tx = s.x; v.tz = s.z; v.tk = Math.max(v.tk, s.kind === 'stall' ? 11 : 6); hold(); game.sound.tick(); if (touch) list(false) }, [game, hold, touch])
+  const look = useCallback((s: Spot) => { const v = view.current; pick(s); v.tx = s.x; v.tz = s.z; v.tk = Math.max(v.tk, s.kind === 'stall' || s.kind === 'class' ? 11 : 6); hold(); game.sound.tick(); if (touch) list(false) }, [game, hold, touch])
   const setMark = useCallback((m: Game['pin']) => { game.pin = m; mark(m); game.sound.good() }, [game])
 
   useLayoutEffect(() => {
@@ -186,7 +186,7 @@ function Chartroom({ game, touch, share, back }: { game: Game; touch: boolean; s
       c.textAlign = 'center'; c.textBaseline = 'middle'
       const taken: [number, number, number, number][] = []
       for (const s of game.explore.known().sort((a, b) => groups.findIndex(([k]) => k === a.kind) - groups.findIndex(([k]) => k === b.kind))) {
-        const on = chosen.current?.id === s.id, small = s.kind === 'stall' ? 7.5 : s.kind === 'board' || s.kind === 'wall' ? 3.4 : 0
+        const on = chosen.current?.id === s.id, small = s.kind === 'stall' || s.kind === 'class' ? 7.5 : s.kind === 'board' || s.kind === 'wall' ? 3.4 : 0
         if (v.k < small && !on) continue
         const [a, b] = screen(s.x, s.z), big = s.kind === 'place' || s.kind === 'secret'
         dot(s.x, s.z, on ? 8 : big ? 6 : 4.5, tone[s.kind])
@@ -222,7 +222,7 @@ function Chartroom({ game, touch, share, back }: { game: Game; touch: boolean; s
     const up = (e: PointerEvent) => {
       if (!pointers.delete(e.pointerId) || e.type === 'pointercancel' || pointers.size || gone > 8) return
       // A tap picks the closest name, or marks the bare spot
-      const [px, py] = at(e), near = game.explore.known().map((s) => { const [a, b] = screen(s.x, s.z); return { s, d: Math.min(Math.hypot(a - px, b - py), Math.hypot(a - px, (b - 17 - py) * 1.6)) } }).filter((q) => q.d < 24 && (q.s.kind !== 'stall' || v.k > 7.5)).sort((a, b) => a.d - b.d)[0]
+      const [px, py] = at(e), near = game.explore.known().map((s) => { const [a, b] = screen(s.x, s.z); return { s, d: Math.min(Math.hypot(a - px, b - py), Math.hypot(a - px, (b - 17 - py) * 1.6)) } }).filter((q) => q.d < 24 && ((q.s.kind !== 'stall' && q.s.kind !== 'class') || v.k > 7.5)).sort((a, b) => a.d - b.d)[0]
       const m = game.pin, own = m && Math.hypot(screen(m.x, m.z)[0] - px, screen(m.x, m.z)[1] - 18 - py) < 22
       if (own) setMark(null)
       else if (near) { pick(near.s); game.sound.tick() }

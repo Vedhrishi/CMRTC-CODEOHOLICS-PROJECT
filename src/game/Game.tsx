@@ -11,6 +11,8 @@ import { Chart, WORLD } from './chart'
 import SignIn from './SignIn'
 import Water from './Water'
 import LinkedIn from './LinkedIn'
+import MarkForm from './MarkForm'
+import Wardrobe from './Wardrobe'
 import { arrival, tidyAddress } from '../client'
 import type { Social } from './social'
 import { MicButton, VoicePanel } from './VoicePanel'
@@ -126,6 +128,7 @@ function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Soc
     { panel: 'news' as const, key: 'N', name: 'Notice board', count: ui.unread },
     { panel: 'people' as const, key: 'P', name: 'People', count: ui.asks },
     { panel: 'board' as const, key: 'Tab', name: 'Leaderboard', count: 0 },
+    { panel: 'look' as const, key: 'L', name: 'Look', count: 0 },
     ...(ui.practice ? [] : [{ panel: 'chat' as const, key: 'T', name: 'Chat', count: 0 }]),
     ...(game.voice?.ui.ready ? [{ panel: 'voice' as const, key: 'K', name: 'Voice', count: 0 }] : []),
     { panel: 'help' as const, key: 'H', name: 'Help', count: 0 },
@@ -195,6 +198,9 @@ function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Soc
         </Panel>
       )}
       {ui.panel === 'pause' && <Pause game={game} ui={ui} links={links} touch={touch} signOut={opt.signOut} />}
+      {ui.entering && <div className={css.arrive} role="status"><b>{ui.entering}</b></div>}
+      {ui.panel === 'look' && <Wardrobe game={game} ui={ui} />}
+      {ui.panel === 'mark' && <MarkForm game={game} ui={ui} close={close} />}
       {ui.panel === 'lift' && (
         <Panel title="Choose a floor" close={close}>
           <div className={css.floors}>{[4, 3, 2, 1, 0].map((f) => <button key={f} disabled={f === game.level()} onClick={() => game.goTo(f)}><b>{f || 'G'}</b> {f ? `Floor ${f}` : 'Ground floor'}{f === game.level() ? ', you are here' : ''}</button>)}</div>
@@ -237,7 +243,7 @@ function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Soc
             {(touch ? [['Left circle', 'Move, push further to run'], ['Drag', 'Look around'], ['Use', 'Start what is beside you'], ['Greet', 'Greet someone beside you'], ['Emote', 'Wave, clap, dance'], ['Stop', 'End a sport or stand up']] : [['W A S D', 'Move'], ['Shift', 'Sprint'], ['C', 'Walk slowly'], ['Space', 'Jump'], ['Mouse', 'Look, click to play a shot'], ['E', 'Use or start'], ['Q', 'Stop or stand up'], ['F', 'Greet someone beside you'], ['B', 'Emotes, or press 1 to 6'], ['J', 'Chores'], ['Esc', 'Menu, map, save and leave'], ['Tab', 'Leaderboard'], ['N', 'Notice board'], ['P', 'People'], ['M', 'Sound'], ...(ui.practice ? [] : [['T', 'Chat'], ['V', 'Mic on or off'], ['K', 'Voice, teams and muting']]), ['H', 'This help']]).map(([k, t]) => <li key={k}><kbd>{k}</kbd> {t}</li>)}
           </ul>
           <p>Time on campus earns points. Cricket, football, basketball and badminton pay 5 tokens a minute, which buy food in the canteen. Food restores energy.</p>
-          <p>The library opens at level 2. The gym and the auditorium above the library open at level 3. Blocks A, B and C have club stalls in their courtyards, and stairs and a lift to the upper floors. A campus day lasts 15 minutes.</p>
+          <p>Press L to change your look, three times in all. The wall of remembrance at the south end takes one name plate from you, for good. The library opens at level 2. The gym and the auditorium above the library open at level 3. Blocks A, B and C have club stalls in their courtyards, and stairs and a lift to the upper floors. A campus day lasts 15 minutes.</p>
           {me.admin && <p><a href="/play/admin">Open the admin page</a></p>}
           <span className={css.ends}><button className={css.main} onClick={close}>Start walking</button>{opt.signOut && <button onClick={() => void opt.signOut!().then(() => location.reload())}>Sign out</button>}</span>
         </Panel>

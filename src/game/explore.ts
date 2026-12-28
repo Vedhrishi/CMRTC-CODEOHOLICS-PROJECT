@@ -1,4 +1,4 @@
-import { benchSeats, canteen, court, edge, goal, gym, library, noticeBoards, paintWalls, pitch, places, tap, TOWER, wings } from './plan'
+import { benchSeats, canteen, classDoors, garden, court, edge, goal, gym, library, noticeBoards, paintWalls, pitch, places, tap, TOWER, wings } from './plan'
 import { stalls } from './stalls'
 
 /** What the server keeps for the map. cells is one '1' or '0' for each square, or null before the first save. */
@@ -13,7 +13,7 @@ const SIGHT = 15
 /** Once this share is open, the rest opens too, so nobody hunts for a last corner. */
 const WHOLE = 0.95
 
-export type Spot = { id: string; name: string; kind: 'place' | 'sport' | 'board' | 'wall' | 'stall' | 'secret'; x: number; z: number; level?: number }
+export type Spot = { id: string; name: string; kind: 'place' | 'sport' | 'board' | 'wall' | 'class' | 'stall' | 'secret'; x: number; z: number; level?: number }
 const level = (id: string) => places.find((p) => p.id === id)?.level ?? 1
 /** Everything the map can name. x and z sit at the way in, so a name appears once the player has been there. */
 export const spots: Spot[] = [
@@ -23,6 +23,8 @@ export const spots: Spot[] = [
   { id: 'auditorium', name: 'Auditorium stairs', kind: 'place', x: (library[0] + TOWER.lane) / 2, z: TOWER.foot, level: level('auditorium') },
   { id: 'gym', name: 'Gym', kind: 'place', x: (gym[0] + gym[1]) / 2, z: gym[3] - 4, level: level('gym') },
   { id: 'canteen', name: 'Canteen', kind: 'place', x: (canteen[0] + canteen[1]) / 2, z: (canteen[2] + canteen[3]) / 2 },
+  { id: 'garden', name: 'Remembrance garden', kind: 'place', x: (garden[0] + garden[1]) / 2, z: garden[3] - 3 },
+  ...classDoors.map((d, k): Spot => ({ id: `class-${k}`, name: d.name, kind: 'class', x: d.x, z: d.z })),
   { id: 'cricket', name: 'Cricket pitch', kind: 'sport', x: pitch.x, z: pitch.z },
   { id: 'court', name: 'Basketball court', kind: 'sport', x: court.x, z: court.z },
   { id: 'goal', name: 'Penalty practice', kind: 'sport', x: goal.x, z: goal.z },

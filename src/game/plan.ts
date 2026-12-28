@@ -5,7 +5,7 @@
 // courts follow the 2026 map recording. Signs, Block D's front and the rooms follow
 // the college's public 360 degree tour. Anything marked GUESS appears in neither.
 export type Rect = [xMin: number, xMax: number, zMin: number, zMax: number]
-export type PlaceId = 'auditorium' | 'campus' | 'block-a' | 'block-b' | 'block-c' | 'library' | 'gym' | 'canteen' | 'ground' | 'court'
+export type PlaceId = 'auditorium' | 'garden' | 'campus' | 'block-a' | 'block-b' | 'block-c' | 'library' | 'gym' | 'canteen' | 'ground' | 'court'
 
 export const DAY_SECONDS = 900
 export const GROUND_Y = -1.92
@@ -26,11 +26,27 @@ export const ground: Rect = [-139, -23, -149, -17]
 export const pitch = { x: -81, z: -83, length: 20.12 }
 export const court = { x: -37, z: -136, w: 15, l: 26 }
 
+// Remembrance garden at the south end, beyond the drive. A place Vedhrishi asked for, not one in the recording.
+export const garden: Rect = [9, 54, -229, -197]
+/** Name plates: a panel is 5.4 m wide with 4 across and 5 down. Slot 0 is the top left of the long wall. */
+export const MARKS = { panel: 5.4, cols: 4, rows: 5, each: 20, h: 0.44, y: 0.55, panels: 13, count: 260 }
+/** Each wall starts at x, z and runs towards +x or +z. ry is the way it faces. */
+export const markWalls = [{ x: 11, z: -228, ry: 0, panels: 8 }, { x: 54, z: -226, ry: -Math.PI / 2, panels: 5 }]
+export function markAt(slot: number) {
+  const p = Math.floor(slot / MARKS.each), q = slot % MARKS.each, long = p < markWalls[0].panels, w = markWalls[long ? 0 : 1], n = long ? p : p - markWalls[0].panels
+  const col = q % MARKS.cols, y = MARKS.y + (MARKS.rows - 0.5 - Math.floor(q / MARKS.cols)) * MARKS.h, step = (MARKS.panel - 0.2) / MARKS.cols, along = n * MARKS.panel + 0.1 + (col + 0.5) * step
+  return long ? { x: w.x + along, y, z: w.z, ry: w.ry } : { x: w.x, y, z: w.z + along, ry: w.ry }
+}
+
+// The classroom doors off each block's corridor. inward is +1 or -1 along z, towards the middle of the block.
+export const classDoors = wings.flatMap((w, k) => [-1, 1].map((s) => ({ block: w.id, name: `${w.name}, Room ${k * 2 + (s < 0 ? 1 : 2)}`, x: 25.1, z: (w.rect[2] + w.rect[3]) / 2 + s * 8 })))
+
 // Smaller places come first because the court lies inside the ground.
 export const places: { id: PlaceId; name: string; rect: Rect; level: number }[] = [
   ...wings.map((w) => ({ id: w.id, name: w.name, rect: w.rect, level: 1 })),
   { id: 'library', name: 'Library', rect: library, level: 2 },
   { id: 'auditorium', name: 'Auditorium', rect: library, level: 3 },
+  { id: 'garden', name: 'Remembrance garden', rect: garden, level: 1 },
   { id: 'gym', name: 'Gym', rect: gym, level: 3 },
   { id: 'canteen', name: 'Canteen', rect: canteen, level: 1 },
   { id: 'court', name: 'Basketball court', rect: [-46, -28, -153, -122], level: 1 },
