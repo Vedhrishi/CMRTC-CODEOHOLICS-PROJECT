@@ -30,3 +30,10 @@ The seating steps drop 1.92 m from the drive to the ground in six steps. Their h
 - Each browser keeps a copy at once and the server joins it with its own (`202612280011_explored.sql`), so a square never closes. Players start where they last were.
 - A hidden thing needs one line in `secrets` in `explore.ts` and one row in `game.secrets`. Never list, count or hint at one a player has not found.
 - Lettering: Black Ops One and Mr Dafoe, SIL Open Font License, in `src/game/fonts`.
+
+## Added 28 December, evening
+
+- **Auditorium** above the library (level 3): stairs in Block D's tower, stage, seats. `hall` in `plan.ts`, built in `hall.ts`. Its look follows the college tour; the place in the building is a choice.
+- **Remembrance garden** at the south end: one permanent name plate per player (`garden`, `markWalls` in `plan.ts`; `garden.ts`).
+- **Look** (L): colours, glasses, cap, bag, pattern and ID card (`looks.ts`, `Wardrobe.tsx`). Three saved changes, enforced by the server once migration 0012 is loaded. `public/game/people/*-parts.png` tell the shader which part of each texture is which.
+- **Classroom doors** swing open and walk you in (`classDoors`).

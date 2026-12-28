@@ -85,6 +85,10 @@ function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Soc
     tidyAddress()
     enter()
   }, [ui.phase, enter])
+  // LinkedIn can become required while someone is playing
+  useEffect(() => {
+    if (ui.me?.linkedin === 'needed') link({ playing: !!ui.me.name })
+  }, [ui.me?.linkedin, ui.me?.name])
   const touch = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
 
   if (ui.phase === 'loading' || ui.phase === 'title')
@@ -111,6 +115,7 @@ function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Soc
   if (ui.phase === 'removed')
     return (
       <div className={css.center}>
+        {linking && <LinkedIn {...linking} />}
         <div className={css.card}>
           <h2>{ui.me?.status === 'pending' ? 'Waiting for an admin' : ui.me?.status === 'banned' ? 'You can no longer play here' : 'An admin removed you for now'}</h2>
           <p>{ui.me?.reason || (ui.me?.status === 'pending' ? 'An admin has to let you in. This page opens by itself once they do.' : 'Ask an admin if you think this is a mistake.')}</p>
@@ -289,7 +294,7 @@ function Picker({ game, ui }: { game: Game; ui: Ui }) {
         ))}
       </div>
       <label>
-        {ui.practice ? 'Your name' : ui.me?.linkedin === 'done' ? 'Your name, from LinkedIn' : 'Your real name. Other players see it, and you can’t change it later.'}
+        {ui.practice ? 'Your name' : ui.me?.linkedin === 'done' ? 'Your name, from LinkedIn' : ui.me?.linkedin === 'unnamed' ? 'Your real name in English letters. LinkedIn has none we can show, so an admin will check it.' : 'Your real name. Other players see it, and you can’t change it later.'}
         <input value={name} readOnly={ui.me?.linkedin === 'done'} onChange={(e) => set(e.target.value)} minLength={2} maxLength={60} pattern="[A-Za-z][A-Za-z .'’\-]+" title="English letters only, without numbers" required autoComplete="name" />
       </label>
       <button className={css.main} disabled={busy}>{busy ? 'Walking in…' : 'Walk in'}</button>

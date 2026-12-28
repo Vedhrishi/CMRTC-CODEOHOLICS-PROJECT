@@ -180,8 +180,15 @@ begin
  perform pg_temp.act(2);
  update game.picks set chores='{sweep-corridor,check-lamps}',done='{}',campus_day=floor(extract(epoch from clock_timestamp())/900) where player=auth.uid();
 
- -- Clothes
- perform pg_temp.want(public.game_look('{"model":"meera","top":"#FF0000","bottom":"red;","x":1}')->'character'='{"model":"meera","top":"#ff0000"}','clothes keep only plain colours');
+ -- Clothes, and three changes
+ perform pg_temp.want(public.game_look('{"model":"meera","top":"#FF0000","bottom":"red;","x":1,"cap":"none","glasses":"sun","bag":"bomb","hair":"#00ff00"}')->'character'='{"model":"meera","top":"#ff0000","glasses":"sun","hair":"#00ff00"}','only known looks and plain colours are kept');
+ v:=public.game_me();
+ perform pg_temp.want(public.game_look(v->'character')->'changesLeft'=v->'changesLeft','saving the same look costs nothing');
+ update game.players set looks_changed=0 where id=auth.uid();
+ for i in 1..3 loop v:=public.game_look(jsonb_build_object('model','meera','top','#00000'||i));end loop;
+ perform pg_temp.want((v->>'changesLeft')::int=0,'three changes are allowed');
+ perform pg_temp.fails($q$select public.game_look('{"model":"sana"}')$q$,'You have used all three%');
+ perform pg_temp.fails(format('select public.game_join(%L,''{"model":"sana"}'')',v->>'name'),'You have used all three%');
 
  -- Remembrance board
  perform pg_temp.want(public.game_leave_mark(E'  Batch\n of   2027 ','#FFAA00') @> '{"slot":0,"text":"Batch of 2027","color":"#ffaa00","mine":true,"model":"meera"}','a mark is saved');

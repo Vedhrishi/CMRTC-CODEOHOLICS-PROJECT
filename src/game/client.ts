@@ -10,9 +10,19 @@ export type Food = 'samosa' | 'chai' | 'dosa' | 'biryani'
 export type Wall = 'wall-gate' | 'wall-east' | 'wall-court' | 'wall-block-a'
 export type Character = {
   model: 'arjun' | 'ananya' | 'dev' | 'meera' | 'kabir' | 'sana' | 'rahul' | 'priya'
-  /** Clothes colours as '#rrggbb'. Left out for the original clothes. */
+  /** Colours as '#rrggbb'. Left out for the character's own. accent is the cap and bag. */
   top?: string | null
   bottom?: string | null
+  shoes?: string | null
+  hair?: string | null
+  skin?: string | null
+  accent?: string | null
+  /** Extras. Left out or 'none' for none. */
+  glasses?: 'none' | 'round' | 'square' | 'sun'
+  cap?: 'none' | 'cap' | 'beanie'
+  bag?: 'none' | 'backpack' | 'sling'
+  pattern?: 'none' | 'stripes' | 'checks'
+  card?: 'none' | 'card'
 }
 export type Me = {
   id: string
@@ -35,8 +45,13 @@ export type Me = {
   serverTime: number
   /** The name on the Google or LinkedIn account, only before the player has joined. */
   suggested?: string | null
-  /** 'needed' until LinkedIn is connected, where that is required. After that the LinkedIn name is the player's name. */
-  linkedin?: 'needed' | 'done' | null
+  /**
+   * 'needed' until LinkedIn is connected, where that is required. After that the LinkedIn name is the player's name.
+   * 'unnamed' when LinkedIn has no name in English letters: the player types it, and an admin checks it.
+   */
+  linkedin?: 'needed' | 'done' | 'unnamed' | null
+  /** How many times the player can still change their character, from 3 to 0. */
+  changesLeft?: number
 }
 export type Rank = {
   /** Missing in the practice version. */
@@ -105,6 +120,7 @@ export const leaderboard = () => call<Rank[]>('leaderboard')
 export const graffiti = (wall: Wall, since = 0) => call<Drawing[]>('graffiti', { wall, since })
 export const paint = (wall: Wall, art: Art) => call<{ id: string }>('paint', { wall, art })
 export const reportGraffiti = (id: string, reason: string) => call<null>('report', { id, reason })
+/** Uses one of the player's three changes, unless the look is the same. */
 export const setLook = (looks: Character) => call<Me>('look', { looks })
 /** The remembrance board. Each player leaves one mark, for good. Text is 1 to 60 letters, color '#rrggbb'. */
 export const marks = () => call<Mark[]>('marks')
