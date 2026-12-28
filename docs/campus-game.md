@@ -23,3 +23,10 @@ The seating steps drop 1.92 m from the drive to the ground in six steps. Their h
 `nights.ts` holds what glows after dark: lamp pools and uplights, the light strips, the CMR logo over Block B and the main gate, four masts round the ground, and the midnight crackers. It adds no real lights, so nothing is prepared again when night falls. The lamps and the logo come on at 6 PM (`lampsAt` in `sky.ts`). The show starts at midnight on the campus clock, at about 12, 27, 42 and 57 minutes past each hour in India, and runs for 50 seconds from a fixed seed, so everyone sees the same crackers. Phones draw half the sparks. The logo's and masts' places are guesses.
 
 `public/game/people/moves.glb` holds the recorded movements. `people.ts` blends them by speed and places the feet on steps. The recording sets the outside colours and the college's public tour sets the interiors.
+
+## Added 28 December, evening
+
+- **Auditorium** above the library (level 3): stairs in Block D's tower, stage, seats. `hall` in `plan.ts`, built in `hall.ts`. Its look follows the college tour; the place in the building is a choice.
+- **Remembrance garden** at the south end: one permanent name plate per player (`garden`, `markWalls` in `plan.ts`; `garden.ts`).
+- **Look** (L): colours, glasses, cap, bag, pattern and ID card (`looks.ts`, `Wardrobe.tsx`). Three saved changes, enforced by the server once migration 0012 is loaded. `public/game/people/*-parts.png` tell the shader which part of each texture is which.
+- **Classroom doors** swing open and walk you in (`classDoors`).
