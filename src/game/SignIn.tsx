@@ -78,7 +78,10 @@ export default function SignIn({ onDone }: { onDone: () => void }) {
         )}
         <p className={css.quiet}>
           We save your email, name, progress and what you post here. Other players see your name, never your email. Only an
-          admin can remove an account.
+          admin can remove an account.{' '}
+          <a href="/privacy" target="_blank" style={{ color: 'inherit' }}>
+            Privacy
+          </a>
         </p>
         {error && <p className={css.warn}>{error}</p>}
       </form>
