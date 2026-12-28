@@ -10,4 +10,4 @@ Open `/play`. Without Supabase settings it runs as a practice game saved in the 
 
 The game never draws more than 60 frames a second. When a computer falls behind, it lowers sharpness, shadow detail and nearby tree detail before it lets the rate drop.
 
-Upper floors are not walkable. The recording sets the outside colours and the college's public tour sets the interiors.
+Blocks A, B and C have stairs to a gallery on every floor; the rooms up there stay shut. The recording sets the outside colours and the college's public tour sets the interiors.

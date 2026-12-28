@@ -7,12 +7,12 @@ import { Colliders } from './kit'
 import type { Live, LiveEvent, Peer } from './live'
 import { canvasTexture, makeMaterials, type Materials } from './materials'
 import { People, Person, type Anim } from './people'
-import { benchSeats, chores, edge, floorAt, foods, frontD, frontK, gym, heightAt, inside, noticeBoards, library, paintWalls, people, pitch, placeAt, places, PLINTH, court, type ChoreId, type PlaceId } from './plan'
+import { benchSeats, chores, edge, floorAt, foods, frontD, frontK, gym, heightAt, inside, noticeBoards, library, paintWalls, people, pitch, placeAt, places, PLINTH, court, gallery, goal, STOREY, type ChoreId, type PlaceId } from './plan'
 import type { Backend, Player } from './practice'
 import type { News } from './social'
 import { Sound } from './sound'
 import { clockText, DayNight, hourAt } from './sky'
-import { Badminton, Basketball, Cricket, shuttleCourt, type BallMsg, type SportHud } from './sports'
+import { Badminton, Basketball, Cricket, Football, shuttleCourt, type BallMsg, type SportHud } from './sports'
 import { Walls } from './walls'
 
 export type Phase = 'loading' | 'title' | 'pick' | 'play' | 'removed'
@@ -26,6 +26,7 @@ export type Ui = {
   players: number; fps: number; scale: number; locked: boolean; model: string; chat: { from: string; text: string }[]; practice: boolean; sound: boolean; looked: boolean; unread: number; live: { title: string; place: string } | null
 }
 export type Options = {
+  signOut?: () => Promise<void>
   base: string; backend: Backend; practice: boolean; news?: () => Promise<News>
   live?: (o: { me: { id: string; name: string; character: Character }; onPeers(p: Peer[]): void; onEvent(e: LiveEvent & { from?: string }): void }) => Live
 }
@@ -54,6 +55,7 @@ export class Game {
   hoop!: Basketball
   bat!: Cricket
   shuttle!: Badminton
+  foot!: Football
   private people: People
   private flora!: Flora
   private hit!: Colliders
@@ -65,6 +67,9 @@ export class Game {
   private look = { yaw: Math.PI, pitch: -0.08, dist: 3.4 }
   private vel = new THREE.Vector3()
   private vy = 0
+  floor = 0
+  private looked = 0
+  private moved = 0
   private air = false
   private hero?: Person
   private npcs: { p: Person; path?: [number, number][]; i: number; pause: number; anim: Anim; y: number }[] = []
@@ -77,7 +82,7 @@ export class Game {
   private lastPlace = ''
   private offset = 0
   private holding = 0
-  private job?: { id: ChoreId; done: Set<number>; ready: number }
+  private job?: { id: ChoreId; done: Set<number>; busy: boolean }
   private jobMarks = new THREE.Group()
   private live?: Live
   private lastSend = 0
@@ -138,7 +143,7 @@ export class Game {
     const jobs: Promise<unknown>[] = [this.flora.load(this.loader, this.opt.base), this.props(), this.people.moves(), this.cast(), new Promise<void>((ok) => { manager.onLoad = () => ok(); manager.onError = (u) => console.warn('Missing file', u) })]
     await Promise.all(jobs.map((j) => j.then(() => this.set({ progress: 0.25 + (0.7 * ++done) / jobs.length }))))
     if (this.dead) return
-    this.flora.update(this.pos, 45, true)
+    this.flora.update(this.pos, 34, true)
     this.listen()
     this.resize()
     this.due = performance.now()
@@ -260,7 +265,9 @@ export class Game {
     cock.add(skirt, mesh(new THREE.SphereGeometry(0.018, 10, 8), 0xffffff)); cock.scale.setScalar(1.7)
     this.hoop = new Basketball(ball); this.bat = new Cricket(red); this.shuttle = new Badminton(cock)
     cock.position.set(shuttleCourt.x, 0.1, shuttleCourt.z + 2)
-    this.scene.add(ball, red, cock)
+    const white = canvasTexture(256, 128, (c, w, h) => { c.fillStyle = '#f3f3ef'; c.fillRect(0, 0, w, h); c.fillStyle = '#17191b'; for (let r = 0; r < 4; r++) for (let q = 0; q < 6; q++) { c.beginPath(); for (let v = 0; v < 5; v++) { const t = (v / 5) * Math.PI * 2; c.lineTo((q + (r % 2) / 2) * 43 + 14 + Math.cos(t) * 10, r * 34 + 12 + Math.sin(t) * 8) } c.fill() } }), foot = new THREE.Mesh(new THREE.SphereGeometry(0.11, 24, 16), new THREE.MeshStandardMaterial({ map: white, roughness: 0.5 }))
+    foot.castShadow = true; this.foot = new Football(foot)
+    this.scene.add(ball, red, cock, foot)
     const bat = new THREE.Group(), blade = mesh(new THREE.BoxGeometry(0.108, 0.55, 0.045), 0xd9b98a), grip = mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.3, 10), 0x1f3f8f)
     blade.position.y = -0.52; grip.position.y = -0.1; bat.add(blade, grip); this.batMesh = bat; bat.visible = false
     const racket = () => { const g = new THREE.Group(), rim = mesh(new THREE.TorusGeometry(0.11, 0.006, 8, 28), 0xc02a2a), rod = mesh(new THREE.CylinderGeometry(0.006, 0.01, 0.42, 8), 0x222222), strings = new THREE.Mesh(new THREE.CircleGeometry(0.108, 24), new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, side: THREE.DoubleSide })); rim.position.y = strings.position.y = 0.5; rim.scale.y = strings.scale.y = 1.2; rod.position.y = 0.18; g.add(rim, rod, strings); g.visible = false; this.scene.add(g); return g }
@@ -331,7 +338,7 @@ export class Game {
   private async play(me: Player) {
     const model = modelOf(me.character)
     if (!this.hero || this.ui.model !== model) await this.dress(model)
-    this.pos.set(0, 0, -4); this.yaw = this.look.yaw = Math.PI
+    this.floor = 0; this.pos.set(0, 0, -4); this.yaw = this.look.yaw = Math.PI
     this.set({ phase: 'play', panel: this.ui.practice || me.points < 1 ? 'help' : null })
     this.connect(me)
     void this.pulse()
@@ -358,7 +365,7 @@ export class Game {
     if (this.pulsing) return
     this.pulsing = true
     this.lastBeat = performance.now()
-    const partners = this.activity ? [...this.peers.values()].filter((o) => o.peer.activity === (this.activity === 'spot' ? 'weights' : this.activity) && o.pos.distanceTo(this.pos) < 15).map((o) => o.peer.id).slice(0, 6) : []
+    const partners = this.activity ? [...this.peers.values()].filter((o) => o.peer.activity === (this.activity === 'spot' ? 'weights' : this.activity) && o.pos.distanceTo(this.pos) < (this.activity === 'cricket' ? 25 : 15)).map((o) => o.peer.id).slice(0, 6) : []
     const inputs = this.inputs
     this.inputs = 0
     try { this.take(await this.opt.backend.beat({ x: this.pos.x, z: this.pos.z, activity: this.activity, inputs, ...(partners.length ? { partners } : {}) })) }
@@ -391,6 +398,7 @@ export class Game {
     if (![e.x, e.y, e.z, e.vx, e.vy, e.vz].every((v) => Number.isFinite(v) && Math.abs(v) < 500)) return
     if (e.sport === 'cricket') this.bat.receive(e)
     else if (e.sport === 'badminton') this.shuttle.receive(e)
+    else if (e.sport === 'football') this.foot.receive(e)
     else if (e.sport === 'basketball') {
       if (!e.vx && !e.vy && !e.vz) { this.hoop.ball.held = true; this.heldRemote = performance.now(); this.hoop.ball.p.set(e.x, e.y, e.z); this.mineBall = false }
       else { this.hoop.ball.set(e); this.heldRemote = 0; this.mineBall = false }
@@ -433,6 +441,7 @@ export class Game {
       const dx = locked ? e.movementX : e.clientX - this.mouse.x, dy = locked ? e.movementY : e.clientY - this.mouse.y
       this.mouse.x = e.clientX; this.mouse.y = e.clientY
       if (Math.abs(dx) > 300 || Math.abs(dy) > 300) return
+      if ((this.looked += Math.abs(dx) + Math.abs(dy)) > 80) { this.looked = 0; this.inputs++ }
       if (!this.ui.looked) this.set({ looked: true })
       this.look.yaw -= dx * 0.0024; this.look.pitch = clamp(this.look.pitch - dy * 0.002, -1.1, 0.75)
     })
@@ -452,7 +461,7 @@ export class Game {
     if (k === 'KeyR' && this.activity === 'cricket') { this.bat.role = this.bat.role === 'bat' ? 'bowl' : 'bat'; this.stand(); return }
     if (k === 'KeyG' && !this.activity) this.emote = { anim: 'wave', until: performance.now() + 2600 }
     if (k === 'Space') {
-      if (this.beat || (this.activity && this.activity !== 'basketball')) this.action(true)
+      if (this.beat || (this.activity && this.activity !== 'basketball' && this.activity !== 'football')) this.action(true)
       else if (!this.air && !this.seated) { this.vy = 4.3; this.air = true }
     }
   }
@@ -468,6 +477,9 @@ export class Game {
       if (this.bat.role === 'bat') { if (down) this.bat.hit() }
       else if (down) { this.bat.charging = true; this.bat.charge = 0 }
       else if (this.bat.charging) { this.bat.charging = false; this.pass(this.bat.deliver(12 + this.bat.charge * 11, this.steer())); this.bat.charge = 0 }
+    } else if (this.activity === 'football') {
+      if (down) { this.foot.charging = true; this.foot.charge = 0 }
+      else if (this.foot.charging) this.pass(this.foot.kick(this.pos, this.look.yaw, Math.max(0, this.look.pitch)))
     } else if (this.activity === 'badminton' && down) this.pass(this.shuttle.hit(this.pos, this.steer(), this.keys.has('KeyS') ? 0.05 : this.keys.has('KeyW') ? 1 : 0.6))
   }
   private skill() { return this.ui.me?.stats.agility ?? 0 }
@@ -477,12 +489,19 @@ export class Game {
   private acts(): Act[] {
     const a: Act[] = [], me = this.ui.me
     if (!me || this.activity || this.seated) return a
+    const g = gallery(placeAt(this.pos.x, this.pos.z).id)
+    if (g) {
+      if (this.floor < 4) a.push({ x: g.up[0], z: g.up[1], r: 1.7, text: `Take the stairs up to floor ${this.floor + 1}`, run: () => this.climb(1) })
+      if (this.floor > 0) a.push({ x: g.down[0], z: g.down[1], r: 1.7, text: this.floor > 1 ? `Take the stairs down to floor ${this.floor - 1}` : 'Take the stairs down to the ground floor', run: () => this.climb(-1) })
+    }
+    if (this.floor) return a
     for (const [id, x, z] of [['library', -51, frontD + 0.6], ['gym', (gym[0] + gym[1]) / 2, frontK + 0.8]] as const) {
       const need = places.find((p) => p.id === id)!
       if (me.level < need.level) a.push({ x, z, r: 3, text: `The ${id} opens at level ${need.level}. You are level ${me.level}`, run: () => this.say('Do chores, sport and classes to level up'), blocked: true })
     }
     a.push({ x: court.x, z: court.z, r: 11, text: 'Play basketball', run: () => this.start('basketball') })
     a.push({ x: pitch.x, z: pitch.z, r: 13, text: 'Play cricket', run: () => this.start('cricket') })
+    a.push({ x: goal.x, z: goal.spot + 2, r: 9, text: 'Play football', run: () => this.start('football') })
     a.push({ x: shuttleCourt.x, z: shuttleCourt.z, r: 7, text: 'Play badminton', run: () => this.start('badminton') })
     a.push({ x: -37, z: -225.8, r: 5.5, text: 'Order food', run: () => this.open('food') })
     for (const x of [-124, ...(this.opt.practice ? [] : [-120.5]), -117]) a.push({ x, z: -159.9, r: 1.6, text: 'Lift weights', run: () => this.rhythm('weights', new THREE.Vector3(x, 0, -159.9), Math.PI) })
@@ -497,16 +516,27 @@ export class Game {
     for (const o of this.peers.values()) if (o.pos && o.pos.distanceTo(this.pos) < 2) a.push({ x: o.pos.x, z: o.pos.z, r: 2, text: `Meet ${o.peer.name}`, run: () => { this.met = o.peer.id; this.open('people') } })
     if (this.job) {
       const c = chores.find((q) => q.id === this.job!.id)!
+      if (this.job.done.size === c.spots.length && !this.job.busy) a.push({ x: this.pos.x, z: this.pos.z, r: 1, text: 'Hand in the finished chore', run: () => void this.finishJob() })
       c.spots.forEach(([x, z], k) => { if (!this.job!.done.has(k)) a.push({ x, z, r: 2, text: c.verb, hold: this.job!.id === 'pick-litter' ? 1.6 : 4.2, run: () => this.didSpot(k) }) })
     }
     return a
   }
-  private start(sport: 'basketball' | 'cricket' | 'badminton') {
+  /** Arrives at the other end of the landing, so a second press keeps climbing. */
+  private climb(by: number) {
+    const g = gallery(placeAt(this.pos.x, this.pos.z).id)
+    if (!g) return
+    this.floor = clamp(this.floor + by, 0, 4)
+    const at = by > 0 ? g.up : g.down
+    this.pos.set(at[0], this.floor * STOREY, at[1]); this.vel.set(0, 0, 0); this.air = false; this.vy = 0
+    this.look.yaw = this.yaw = by > 0 ? 0 : Math.PI
+  }
+  private start(sport: 'basketball' | 'cricket' | 'badminton' | 'football') {
     if (this.ui.me?.tired) this.say('You are too tired to earn from sport. Eat something or rest first')
     this.activity = sport
     if (sport === 'basketball') { this.hoop.score = this.hoop.shots = this.hoop.streak = 0; if (!this.hoop.ball.held) { this.hoop.ball.held = true; this.mineBall = true; this.hoop.note = 'Hold the left mouse button, release in the green' } }
     if (sport === 'cricket') { const others = this.human('cricket'); this.bat.role = others.some((o) => o.pos.z > pitch.z) ? 'bowl' : 'bat'; this.bat.runs = this.bat.balls = this.bat.wickets = 0; this.stand() }
     if (sport === 'badminton') { const others = this.human('badminton'); this.shuttle.side = others.some((o) => o.pos.z > shuttleCourt.z) ? -1 : 1; this.shuttle.me = this.shuttle.them = 0; this.shuttle.ball.live = false; this.shuttle.note = 'Click to serve'; this.pos.set(shuttleCourt.x, 0, shuttleCourt.z + this.shuttle.side * 3.8); this.look.yaw = this.yaw = this.shuttle.side > 0 ? Math.PI : 0; this.look.pitch = -0.05 }
+    if (sport === 'football') { this.foot.goals = this.foot.shots = 0; this.foot.note = 'Run onto the ball, hold to shoot'; this.pos.set(goal.x, floorAt(goal.x, goal.spot - 2), goal.spot - 2); this.yaw = this.look.yaw = 0; this.look.pitch = 0.02 }
     void this.pulse()
   }
   private stand() { this.pos.copy(this.bat.spot()); this.yaw = this.look.yaw = this.bat.role === 'bat' ? Math.PI : 0; this.look.pitch = -0.06 }
@@ -530,19 +560,18 @@ export class Game {
     const b = this.beat
     if (b) { const back = b.activity === 'treadmill' ? 1.4 : b.activity === 'study' ? 0.9 : b.activity === 'class' ? 0 : 1.4; this.pos.set(b.at.x + (b.activity === 'class' ? 2.7 : 0), 0, b.at.z + (b.activity === 'treadmill' || b.activity === 'study' ? back : b.activity === 'class' ? 0 : -back)) ; if (b.activity === 'study') this.pos.y = PLINTH }
     if (this.activity === 'basketball' && this.mineBall) { this.hoop.ball.held = false; this.mineBall = false; this.hoop.ball.live = true; this.hoop.ball.v.set(0, 1, 0) }
-    this.hoop.charging = this.bat.charging = false
+    this.hoop.charging = this.bat.charging = this.foot.charging = false
     this.beat = undefined; this.activity = null; this.note = ''
     this.set({ sport: null })
   }
   async takeJob(id: Chore) {
     const c = chores.find((q) => q.id === id)!
     if (id === 'arrange-books' && (this.ui.me?.level ?? 1) < 3) return this.say('The library opens at level 3')
-    this.job = { id: c.id, done: new Set(), ready: 0 }
+    this.job = { id: c.id, done: new Set(), busy: false }
     this.mark()
     this.open(null)
     this.say(`${c.name}: follow the yellow markers on the map`, 5000)
   }
-  private jobStart = 0
   private mark() {
     this.jobMarks.clear()
     if (!this.job) return
@@ -559,21 +588,44 @@ export class Game {
       g.add(ring); g.position.set(x, y + (id === 'water-plants' ? 0.1 : 0), z); this.jobMarks.add(g)
     })
   }
+  /** The server's idea of where a player walked can trail by a second or two, so give it one more go. */
+  private async sure<T>(f: () => Promise<T>): Promise<T> {
+    try { return await f() } catch (e) {
+      if ((e as Error).message !== 'You are not there yet') throw e
+      await new Promise((ok) => setTimeout(ok, 2200))
+      await this.pulse()
+      return f()
+    }
+  }
   private async didSpot(k: number) {
     const j = this.job
-    if (!j) return
-    if (!j.done.size) { await this.pulse(); try { await this.opt.backend.startChore(j.id); this.jobStart = performance.now() } catch (e) { return this.say((e as Error).message) } }
+    if (!j || j.busy) return
+    if (!j.done.size) {
+      j.busy = true
+      try { await this.pulse(); await this.sure(() => this.opt.backend.startChore(j.id)) } catch (e) { return this.say((e as Error).message) } finally { j.busy = false }
+    }
     j.done.add(k); this.mark()
-    const c = chores.find((q) => q.id === j.id)!
-    if (j.done.size < c.spots.length) return
-    this.job = undefined; this.jobMarks.clear()
-    await this.pulse()
-    try { const before = this.ui.me!; const me = await this.opt.backend.completeChore(j.id); this.take(me); if (me.level === before.level) this.sound.good(); this.say(`${c.name}: done. ${Math.round(me.xp - before.xp)} XP and ${Math.round(me.points - before.points)} points`) } catch (e) { this.say((e as Error).message) }
+    if (j.done.size === chores.find((q) => q.id === j.id)!.spots.length) await this.finishJob()
+  }
+  /** Keeps the chore until the server has paid for it, so a lost connection costs nothing. */
+  private async finishJob() {
+    const j = this.job
+    if (!j || j.busy) return
+    j.busy = true
+    const c = chores.find((q) => q.id === j.id)!, before = this.ui.me!
+    try {
+      await this.pulse()
+      const me = await this.sure(() => this.opt.backend.completeChore(j.id))
+      if (this.job === j) { this.job = undefined; this.jobMarks.clear() }
+      this.take(me); this.sound.good()
+      if (me.level === before.level) this.say(`${c.name}: done. ${c.xp} XP and ${c.points} points`)
+    } catch (e) { this.say(`${(e as Error).message.replace(/\.$/, '')}. Press E to try again, or Q to drop the chore`, 6000) }
+    j.busy = false
   }
   async buy(id: Food) {
     try {
       await this.pulse()
-      this.take(await this.opt.backend.buyFood(id))
+      this.take(await this.sure(() => this.opt.backend.buyFood(id)))
       this.emote = { anim: 'drink', until: performance.now() + 4000 }
       this.say(`You had ${foods.find((f) => f.id === id)!.name.toLowerCase()}. Energy ${Math.round(this.ui.me!.energy)}`)
       this.open(null)
@@ -607,7 +659,7 @@ export class Game {
     if (!p || !this.walls.draft.length) return this.endPaint()
     try {
       await this.pulse()
-      await this.opt.backend.paint(p.wall as never, { strokes: this.walls.draft })
+      await this.sure(() => this.opt.backend.paint(p.wall as never, { strokes: this.walls.draft }))
       this.walls.draft = []
       this.walls.show(p.wall, await this.opt.backend.graffiti(p.wall as never))
       this.live?.event({ type: 'paint', wall: p.wall as never })
@@ -661,7 +713,7 @@ export class Game {
     const focus = phase === 'play' || phase === 'pick' ? (phase === 'play' ? this.pos : new THREE.Vector3(5, 0, -71)) : this.camera.position
     const at = placeAt(this.pos.x, this.pos.z), room = phase === 'play' && this.indoors(at.id)
     this.day.update(dt, this.now(), focus, room, phase === 'play' ? this.hourOverride : this.hourOverride ?? (phase === 'pick' ? 9.2 : 16.9))
-    this.flora.update(focus, this.ui.scale < 0.7 ? 26 : 45)
+    this.flora.update(focus, this.ui.scale < 0.7 ? 24 : 34)
     for (const i of this.campus.interiors) { const see = inside(i.rect, this.camera.position.x, this.camera.position.z, 34); for (const m of i.mesh) m.visible = see }
     this.renderer.shadowMap.needsUpdate = this.ui.scale >= 0.7 ? this.frame % 2 === 0 : this.frame % 3 === 0
     if (phase === 'play') {
@@ -675,6 +727,7 @@ export class Game {
     if (draw) this.renderer.render(this.scene, this.camera)
   }
   private indoors(id: PlaceId) {
+    if (this.floor) return true
     const { x, z } = this.pos
     if (id === 'library') return z < frontD
     if (id === 'gym') return z < frontK
@@ -690,7 +743,10 @@ export class Game {
     if (!locked) {
       const f = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0), s = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0)
       const sx = s || this.stick.x, fy = f || this.stick.y, push = Math.hypot(sx, fy)
-      if (push > 0.15) { const a = this.look.yaw + Math.atan2(-sx, fy); wish.set(Math.sin(a), 0, Math.cos(a)).multiplyScalar(k.has('ShiftLeft') || k.has('ShiftRight') ? 6.5 : k.has('KeyC') ? 1.7 : !f && !s && push > 0.97 ? 6.5 : 3.6) }
+      if (push > 0.15) {
+        // A held key is one press, so moving counts twice a second for the check-in
+        if ((this.moved += dt) > 0.5) { this.moved = 0; this.inputs++ }
+        const a = this.look.yaw + Math.atan2(-sx, fy); wish.set(Math.sin(a), 0, Math.cos(a)).multiplyScalar(k.has('ShiftLeft') || k.has('ShiftRight') ? 6.5 : k.has('KeyC') ? 1.7 : !f && !s && push > 0.97 ? 6.5 : 3.6) }
     }
     this.vel.lerp(wish, 1 - Math.exp(-dt * (this.air ? 2 : 10)))
     if (this.vel.lengthSq() < 0.002) this.vel.set(0, 0, 0)
@@ -700,12 +756,19 @@ export class Game {
       const next = { x: this.pos.x + this.vel.x * dt, z: this.pos.z + this.vel.z * dt }
       this.hit.push(next, this.pos.y, 0.3)
       if (this.activity === 'badminton') { const c = shuttleCourt, s = this.shuttle.side; next.x = clamp(next.x, c.x - 3.8, c.x + 3.8); next.z = s > 0 ? clamp(next.z, c.z + 0.4, c.z + 7.6) : clamp(next.z, c.z - 7.6, c.z - 0.4) }
+      const ring = this.floor ? gallery(placeAt(this.pos.x, this.pos.z).id) : null
+      if (ring) {
+        next.x = clamp(next.x, ring.x0 + 0.35, ring.x1 - 0.35); next.z = clamp(next.z, ring.z0 + 0.35, ring.z1 - 0.35)
+        // Keep behind the parapet: leave the courtyard by the nearest side
+        const a = ring.x0 + 1.55, b = ring.x1 - 1.55, c = ring.z0 + 1.55, d = ring.z1 - 1.55
+        if (next.x > a && next.x < b && next.z > c && next.z < d) { const m = Math.min(next.x - a, b - next.x, next.z - c, d - next.z); if (m === next.x - a) next.x = a; else if (m === b - next.x) next.x = b; else if (m === next.z - c) next.z = c; else next.z = d }
+      } else this.floor = 0
       next.x = clamp(next.x, edge[0] + 0.6, edge[1] - 0.6); next.z = clamp(next.z, edge[2] + 0.6, edge[3] + 0.5)
       this.pos.x = next.x; this.pos.z = next.z
-      const g = floorAt(next.x, next.z)
+      const g = this.floor ? this.floor * STOREY : floorAt(next.x, next.z)
       if (this.air) { this.vy -= 12 * dt; this.pos.y += this.vy * dt; if (this.pos.y <= g) { this.pos.y = g; this.air = false; this.vy = 0 } }
       else this.pos.y += (g - this.pos.y) * Math.min(1, dt * 14)
-      if (this.activity && this.activity !== 'badminton' && this.activity !== 'cricket') { if (Math.hypot(this.pos.x - court.x, this.pos.z - court.z) > 19) this.leave() }
+      if (this.activity && this.activity !== 'badminton' && this.activity !== 'cricket') { const f = this.activity === 'football'; if (Math.hypot(this.pos.x - (f ? goal.x : court.x), this.pos.z - (f ? goal.spot : court.z)) > (f ? 28 : 19)) this.leave() }
     }
     if (this.beat) this.yaw = this.beat.yaw
     else if (this.seated) this.yaw = this.seated.yaw
@@ -774,6 +837,10 @@ export class Game {
         else { this.bowler.root.position.copy(this.bat.spot('bat')); this.bowler.root.rotation.y = Math.PI + 0.9; this.bowler.anim = 'bat'; this.bowler.phase = 0; this.bowler.update(dt) }
       }
     }
+    // Football
+    const team = A === 'football' ? this.human('football') : []
+    this.pass(this.foot.update(dt, this.pos, this.vel, playing && A === 'football', !team.length))
+    if (this.bowler && playing && A === 'football' && !team.length) { const k = this.bowler; k.root.visible = true; k.root.position.copy(this.foot.keeper); k.root.rotation.y = Math.PI; k.anim = this.foot.note === 'Saved' ? 'cheer' : 'idle'; k.update(dt, 0) }
     // Badminton
     const duo = A === 'badminton' ? this.human('badminton') : []
     this.pass(this.shuttle.update(dt, playing && A === 'badminton', duo.length > 0))
@@ -881,6 +948,7 @@ export class Game {
     c.position.copy(pivot).addScaledVector(back, this.cam)
     const g = heightAt(c.position.x, c.position.z) + 0.25
     if (c.position.y < g) c.position.y = g
+    if (this.floor) c.position.y = clamp(c.position.y, this.pos.y + 0.3, this.pos.y + STOREY - 0.5)
     c.lookAt(pivot.x + f.x * 20, pivot.y + f.y * 20, pivot.z + f.z * 20)
     if (this.hero) this.hero.root.visible = this.cam > 0.75
   }
@@ -906,6 +974,7 @@ export class Game {
     if (this.beat) { const b = this.beat; return { title: b.title, score: `${b.count}`, note: this.note || 'Watch the marker', help: `${b.help}. Q to stop`, meter: { value: b.value, from: 0.62, to: 0.86, label: b.verb } } }
     if (this.activity === 'basketball') { const h = this.hoop, z = h.zone(this.pos, h.target(this.look.yaw, this.pos), this.skill()); return { title: 'Basketball', score: `${h.score}`, note: h.note, help: 'Face a hoop, hold left mouse, release in the green. Q to stop', meter: h.charging ? { value: h.charge, from: z.from, to: z.to, label: 'Shot' } : undefined } }
     if (this.activity === 'cricket') { const b = this.bat; return b.role === 'bat' ? { title: 'Batting', score: `${b.runs}/${b.wickets}`, note: b.note, help: 'Click as the ball reaches you. A or D to place the shot. R to bowl, Q to stop' } : { title: 'Bowling', score: '', note: b.note, help: 'Hold left mouse for pace, release to bowl. A or D for line. R to bat, Q to stop', meter: b.charging ? { value: b.charge, from: 0.7, to: 0.95, label: 'Pace' } : undefined } }
+    if (this.activity === 'football') { const f = this.foot; return { title: 'Football', score: `${f.goals}`, note: f.note, help: 'Look where you want to shoot, hold left mouse for power, release. Q to stop', meter: f.charging ? { value: f.charge, from: 0.35, to: 0.75, label: 'Power' } : undefined } }
     if (this.activity === 'badminton') { const s = this.shuttle; return { title: 'Badminton', score: `${s.me} : ${s.them}`, note: s.note, help: 'Move under the shuttle and click. A or D to aim, W deep, S short. Q to stop' } }
     return null
   }
@@ -915,7 +984,7 @@ export class Game {
     return { events: this.venues.map((v) => [v.x, v.z] as [number, number]), job: c ? c.spots.filter((_, k) => !this.job!.done.has(k)) : [], peers: [...this.peers.values()].filter((o) => o.pos).map((o) => [o.pos.x, o.pos.z] as [number, number]), look: this.look.yaw }
   }
   /** Used by tests and the title screen to place the player. */
-  teleport(x: number, z: number, yaw = this.yaw, pitch = -0.08) { this.pos.set(x, floorAt(x, z), z); this.yaw = this.look.yaw = yaw; this.look.pitch = pitch; this.cam = this.look.dist; this.vel.set(0, 0, 0) }
+  teleport(x: number, z: number, yaw = this.yaw, pitch = -0.08) { this.floor = 0; this.pos.set(x, floorAt(x, z), z); this.yaw = this.look.yaw = yaw; this.look.pitch = pitch; this.cam = this.look.dist; this.vel.set(0, 0, 0) }
   dispose() {
     this.dead = true
     cancelAnimationFrame(this.raf)

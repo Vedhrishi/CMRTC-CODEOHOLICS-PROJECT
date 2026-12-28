@@ -56,9 +56,9 @@ export function practice(): Backend {
     startChore: async () => out(),
     completeChore: async (id) => {
       out()
-      const done = s.choresToday[id] ?? 0
-      if (done >= 3) throw Error('You have done this chore enough for today')
-      s.choresToday[id] = done + 1; s.points += 10; s.xp += 20
+      const done = s.choresToday[id] ?? 0, pay = chores.find((c) => c.id === id)!
+      if (done >= pay.perDay) throw Error('You have done this chore enough for today')
+      s.choresToday[id] = done + 1; s.points += pay.points; s.xp += pay.xp
       return out()
     },
     buyFood: async (id) => {

@@ -90,3 +90,4 @@
 .live + .job { top: 92px; }
 @media (pointer: coarse) and (orientation: portrait) { .sport { top: 240px; } .pad { bottom: 84px; } .taps { bottom: 96px; } .chat { left: 14px; bottom: 230px; width: 60vw; } .live { top: 226px; } .live + .job, .job { top: 290px; left: 14px; } }
 @media (pointer: coarse) and (orientation: landscape) { .live { left: 140px; } .live + .job { top: 104px; } .sport { width: 46vw; } }
+.ends { display: flex; gap: 10px; }

@@ -39,15 +39,16 @@ export function makeMaterials(base: string, loader: THREE.TextureLoader) {
   }
   // Outside
   surface('white', 'plaster', 0xffffff, 3)
-  surface('pale', 'plaster', 0xd9dee6, 3)
-  surface('grey', 'plaster', 0xb9bfc7, 3)
+  surface('pale', 'plaster', 0xe0e0de, 3)
+  surface('grey', 'plaster', 0xc6c4c0, 3)
   surface('blue', 'plaster', 0x5f97d8, 3)
+  surface('steelblue', 'plaster', 0xa6d2ee, 3)
   surface('teal', 'plaster', 0x3b7fa6, 3)
   surface('cream', 'plaster', 0xfbeed2, 3)
   surface('redbrown', 'plaster', 0xa8583c, 3)
   surface('boundary', 'boundary', 0xe6e6e6, 2.5)
   surface('drive', 'drive', 0xe9ecf2, 2.4)
-  surface('concrete', 'greywall', 0xf2ece0, 4)
+  surface('concrete', 'greywall', 0xdcdcda, 4)
   surface('brick', 'brick', 0xffc4b4, 1.6)
   surface('steps', 'plaster', 0xa94a3c, 2)
   surface('roof', 'roof', 0xffffff, 2, { metalness: 0.1, roughness: 0.5 })
@@ -89,13 +90,14 @@ export function makeMaterials(base: string, loader: THREE.TextureLoader) {
   plain('counter', 0xf3efe6, 0.35)
   plain('bark', 0x7b6a58, 0.95)
   plain('glass', 0x16222a, 0.08, { metalness: 0.35, envMapIntensity: 1.3 })
-  plain('blueglass', 0x3b7f98, 0.08, { metalness: 0.45, envMapIntensity: 1.3 })
+  plain('darkglass', 0x343c3f, 0.14, { metalness: 0.3, envMapIntensity: 0.7 })
+  plain('blueglass', 0x3a626c, 0.1, { metalness: 0.4, envMapIntensity: 1.3 })
   plain('litglass', 0x2a2620, 0.2, { emissive: 0xffc677, emissiveIntensity: 0 })
   plain('clear', 0xbfd8e0, 0.05, { transparent: true, opacity: 0.18, side: THREE.DoubleSide })
   plain('mirror', 0xdfe8ee, 0.04, { metalness: 1 })
   plain('tube', 0xffffff, 0.5, { emissive: 0xf4f8ff, emissiveIntensity: 2.2 })
   plain('lamp', 0xffffff, 0.5, { emissive: 0xffdca0, emissiveIntensity: 0 })
-  plain('solar', 0x14213d, 0.18, { metalness: 0.5 })
+  plain('solar', 0x1e2226, 0.18, { metalness: 0.5 })
   m.clear.userData.noShadow = true
   for (const k of ['turf', 'tube', 'lamp']) m[k].userData.noShadow = true
 

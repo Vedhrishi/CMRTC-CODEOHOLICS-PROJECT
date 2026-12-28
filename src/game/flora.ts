@@ -65,7 +65,7 @@ export class Flora {
         if (!m.isMesh) return
         const mat = m.material as THREE.MeshStandardMaterial
         mat.metalness = 0; mat.roughness = 1
-        if (mat.name === 'leaf') { mat.alphaTest = 0.45; mat.side = THREE.DoubleSide; mat.transparent = false; mat.color.setHex(name.startsWith('bush') ? 0x93a862 : 0x9aa866); mat.envMapIntensity = 0.5 }
+        if (mat.name === 'leaf') { mat.alphaTest = 0.45; mat.side = THREE.DoubleSide; mat.transparent = false; mat.color.setHex(name.startsWith('bush') ? 0xa9c468 : 0xaec26c); mat.envMapIntensity = 0.5 }
         else mat.color.setHex(0xb8a48e)
         out.push({ geometry: m.geometry.clone().applyMatrix4(m.matrixWorld), material: mat })
       })
@@ -96,14 +96,14 @@ export class Flora {
     for (const r of [0, Math.PI / 2]) { const g = one.clone().rotateY(r).translate(0, 0.1, 0), s = pos.length / 3; pos.push(...Array.from(g.attributes.position.array)); for (let k = 0; k < 4; k++) nor.push(0, 1, 0); uv.push(...Array.from(g.attributes.uv.array)); idx.push(...Array.from(g.index!.array, (v) => v + s)) }
     const g = new THREE.BufferGeometry()
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx)
-    const mat = new THREE.MeshStandardMaterial({ map: t, color: 0x8c8a5c, alphaTest: 0.35, side: THREE.DoubleSide, roughness: 1 })
+    const mat = new THREE.MeshStandardMaterial({ map: t, color: 0x7d7650, alphaTest: 0.35, side: THREE.DoubleSide, roughness: 1 })
     sway(mat, 0.16, true)
     const o = new THREE.Object3D(), clear = (x: number, z: number) => Math.hypot(x - pitch.x, z - pitch.z) > 17 && !(z < -120 && x < -26 && x > -118) && !(x > -38 && z < -106)
     // Split by area so the camera only draws the patches in view
     for (let gx = 0; gx < 4; gx++) for (let gz = 0; gz < 4; gz++) {
-      const m = new THREE.InstancedMesh(g, mat, 620), w = (ground[1] - ground[0]) / 4, l = (ground[3] - ground[2]) / 4
+      const m = new THREE.InstancedMesh(g, mat, 230), w = (ground[1] - ground[0]) / 4, l = (ground[3] - ground[2]) / 4
       let k = 0
-      for (let q = 0; q < 2600 && k < 620; q++) {
+      for (let q = 0; q < 2600 && k < 230; q++) {
         const x = ground[0] + (gx + Math.random()) * w, z = ground[2] + (gz + Math.random()) * l, noise = Math.sin(x * 0.13 + 1.7) * Math.cos(z * 0.11) + Math.sin(x * 0.31 - z * 0.23) * 0.5
         if (noise + Math.random() * 0.5 < 0.35 || !clear(x, z)) continue
         o.position.set(x, heightAt(x, z) - 0.02, z); o.rotation.y = Math.random() * 6; o.scale.setScalar(0.5 + Math.random() * 0.75); o.updateMatrix(); m.setMatrixAt(k++, o.matrix)

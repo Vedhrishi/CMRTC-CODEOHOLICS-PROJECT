@@ -13,7 +13,7 @@ const Game = dynamic(() => import('./Game'), { ssr: false })
 export default function Play() {
   const [opt] = useState(() => {
     const local = !client.configured
-    return { base: '/game/', practice: local, backend: (local ? practice() : client) as Backend, news: local ? practiceNews : news, social: local ? practiceSocial : social, ...(local ? {} : { live: joinLive }) }
+    return { base: '/game/', practice: local, backend: (local ? practice() : client) as Backend, news: local ? practiceNews : news, social: local ? practiceSocial : social, ...(local ? {} : { live: joinLive, signOut: client.signOut }) }
   })
   return <Game {...opt} />
 }

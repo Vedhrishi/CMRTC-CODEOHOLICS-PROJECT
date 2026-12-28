@@ -49,6 +49,8 @@ export class DayNight {
       u.rayleigh.value = 1.1; u.mieCoefficient.value = 0.0036; u.mieDirectionalG.value = 0.8
       if (u.showSunDisc) u.showSunDisc.value = s === this.sky ? 1 : 0
     }
+    // Shade on real walls is nearly grey, so the light taken from the sky keeps only a little of its blue
+    this.envSky.material.fragmentShader = this.envSky.material.fragmentShader.replace('gl_FragColor = vec4( texColor, 1.0 );', 'gl_FragColor = vec4( mix( vec3( dot( texColor, vec3( .3, .5, .2 ) ) ), texColor, .28 ), 1.0 );')
     this.sky.scale.setScalar(4000)
     this.envSky.scale.setScalar(900)
     this.envGround = new THREE.Mesh(new THREE.SphereGeometry(400, 24, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x8d7462, side: THREE.BackSide }))
@@ -124,7 +126,7 @@ export class DayNight {
     this.sun.target.position.set(fx, 0, fz)
     this.sun.position.set(fx, 0, fz).addScaledVector(this.lightDir, 210)
     this.fill.intensity = mix(0.55, 0.16, day) + dusk * 1.5
-    this.fill.color.setRGB(mix(mix(0.3, 0.75, day), 1, dusk * 0.8), mix(mix(0.4, 0.86, day), 0.78, dusk * 0.8), 1 - dusk * 0.3)
+    this.fill.color.setRGB(mix(mix(0.3, 0.95, day), 1, dusk * 0.8), mix(mix(0.4, 0.96, day), 0.78, dusk * 0.8), 1 - dusk * 0.3)
     this.scene.environmentIntensity = mix(mix(1.5, 0.5, day), mix(0.4, 0.55, day), this.inside)
     const fog = this.scene.fog as THREE.FogExp2
     fog.color.setRGB(mix(0.012, mix(0.6, 0.78, warm), day), mix(0.018, mix(0.72, 0.62, warm), day), mix(0.035, mix(0.85, 0.52, warm), day))

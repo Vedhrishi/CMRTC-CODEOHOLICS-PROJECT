@@ -69,10 +69,10 @@ export const foods = [
 export type FoodId = (typeof foods)[number]['id']
 
 export const chores = [
-  { id: 'pick-litter', name: 'Pick up litter', where: 'Around the drive and ground', verb: 'Pick up litter', spots: [[-9, -30], [8, -58], [-19, -75], [-24, -100], [9, -118]] },
-  { id: 'water-plants', name: 'Water the plants', where: 'Beds in front of the blocks', verb: 'Water the plants', spots: [[12.2, -17], [12.2, -38], [12.2, -84], [12.2, -104]] },
-  { id: 'sweep-corridor', name: 'Sweep the corridor', where: 'Inside Block A', verb: 'Sweep', spots: [[27.2, -14], [27.2, -23], [27.2, -32], [27.2, -41]] },
-  { id: 'arrange-books', name: 'Arrange the books', where: 'Library, level 3', verb: 'Put the book back', spots: [[-31, -180], [-37, -180], [-43, -180], [-49, -180]] },
+  { id: 'pick-litter', points: 5, xp: 5, perDay: 5, name: 'Pick up litter', where: 'Around the drive and ground', verb: 'Pick up litter', spots: [[-9, -30], [8, -58], [-19, -75], [-24, -100], [9, -118]] },
+  { id: 'water-plants', points: 8, xp: 8, perDay: 3, name: 'Water the plants', where: 'Beds in front of the blocks', verb: 'Water the plants', spots: [[12.2, -17], [12.2, -38], [12.2, -84], [12.2, -104]] },
+  { id: 'sweep-corridor', points: 10, xp: 10, perDay: 3, name: 'Sweep the corridor', where: 'Inside Block A', verb: 'Sweep', spots: [[27.2, -14], [27.2, -23], [27.2, -32], [27.2, -41]] },
+  { id: 'arrange-books', points: 12, xp: 12, perDay: 3, name: 'Arrange the books', where: 'Library, level 3', verb: 'Put the book back', spots: [[-31, -180], [-37, -180], [-43, -180], [-49, -180]] },
 ] as const
 export type ChoreId = (typeof chores)[number]['id']
 
@@ -97,3 +97,13 @@ export const female = new Set(['ananya', 'meera', 'sana', 'priya'])
 export const benchSeats: [number, number, number][] = [[-9.2, -28, Math.PI / 2], [-9.2, -112, Math.PI / 2], [-9.2, -48, Math.PI / 2], [-9.2, -84, Math.PI / 2]]
 // Notice boards: [x, z, facing]. One inside the gate, one by the Block B porch.
 export const noticeBoards: [number, number, number][] = [[-5.5, -9, Math.PI / 2], [9, -61, -Math.PI / 2]]
+
+/** Upper floors: a gallery two metres wide round each block's courtyard. */
+export function gallery(id: string) {
+  const w = wings.find((q) => q.id === id)
+  if (!w) return null
+  const zc = (w.rect[2] + w.rect[3]) / 2
+  return { x0: 27, x1: 49, z0: zc - 9, z1: zc + 9, up: [27.95, zc - 8], down: [27.95, zc + 8] } as const
+}
+/** Penalty practice at the north-west goal, shooting north. */
+export const goal = { x: -44, z: -24, w: 3.2, h: 2.1, spot: -34 }

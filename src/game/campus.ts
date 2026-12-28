@@ -123,9 +123,9 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
     }
     side('z', x1, 1, z0, z1, 10, 'grey', strip)
     if (index === 0) side('x', z1, 1, x0, x1, 10, 'grey', 'dark')
-    else k.wall('x', 'grey', x0, x1, 0, H, z1, z1 - 0.3, [], index === 1)
+    else k.wall('x', 'grey', x0, x1, 0, H, z1, z1 - 0.3)
     if (index === 2) { side('x', z0, -1, x0, x1, 10, 'white', 'teal'); k.box('white', x0 - 0.6, x1 + 0.6, STOREY * 4 - 0.1, STOREY * 4 + 0.2, z0 - 1, z0) }
-    else k.wall('x', 'grey', x0, x1, 0, H, z0, z0 + 0.3, [], index === 0)
+    else k.wall('x', 'grey', x0, x1, 0, H, z0, z0 + 0.3)
     if (index === 0) k.box('grey', x0 + 2.5, x0 + 2.8, 0, H - 1, z0 - 2, z0, true)
 
     // Roof: white pitched sheets round an open courtyard, with solar strips
@@ -153,6 +153,16 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
       }
       for (let a = a0; a <= a1 + 0.01; a += (a1 - a0) / 4) k.slab(axis, 'blue', a - 0.2, a + 0.2, 0, H, c + out * 0.02, c - out * 0.4, true)
       k.slab(axis, 'white', a0, a1, H - 0.5, H + 0.35, c, c - out * 0.3)
+    }
+
+    // Gallery corners, and a stair door at each end of every floor
+    for (let f = 1; f < 5; f++) for (const x of [cx0 - 2, cx1]) for (const z of [cz0 - 2, cz1]) k.box('white', x, x + 2, f * STOREY - 0.3, f * STOREY, z, z + 2, false, true)
+    for (let f = 0; f < 5; f++) for (const s of [-1, 1]) {
+      if ((s < 0 && f === 4) || (s > 0 && f === 0)) continue
+      const x = cx0 - 1.05, z = zc + s * 8.94, y = f * STOREY
+      if (f) { k.slab('x', 'charcoal', x - 0.75, x + 0.75, y, y + 2.3, z, z - s * 0.03); k.slab('x', 'dado', x - 0.85, x + 0.85, y + 2.3, y + 2.75, z, z - s * 0.05) }
+      else { k.box('charcoal', cx0 + 0.02 - 0.05, cx0 - 0.02, 0, 2.3, z - 0.75, z + 0.75); k.box('dado', cx0 - 0.06, cx0, 2.3, 2.75, z - 0.85, z + 0.85) }
+      put(sign(s < 0 ? 'STAIRS UP' : 'STAIRS DOWN', 1.4, 0.28, { fg: '#ffffff' }), f ? x : cx0 - 0.08, y + 2.52, f ? z - s * 0.07 : z, f ? (s < 0 ? 0 : Math.PI) : -Math.PI / 2)
     }
 
     // Ground floor rooms: lobby, corridor beside the courtyard, a classroom each side
@@ -229,13 +239,20 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
     if (axis === 'x') k.solid(a0, a1, 0, 9, c - 0.4, c + 0.4, 'edge')
     else k.solid(c - 0.4, c + 0.4, 0, 9, a0, a1, 'edge')
   }
-  perimeter('x', edge[0], -7.4, 0); perimeter('x', 7.4, edge[1], 0); perimeter('z', edge[2], 0, edge[0]); perimeter('z', edge[2], 0, edge[1])
+  perimeter('x', edge[0], -163, 0); perimeter('x', -154, -7.4, 0); k.solid(-163, -154, 0, 9, -0.4, 0.4, 'edge')
+  // Second gate in the north-east corner: guard post, barrier and the road along the ground
+  for (const x of [-163.2, -154.4]) { k.box('concrete', x - 0.35, x + 0.35, 0, 3, -0.35, 0.35, true); k.box('white', x - 0.45, x + 0.45, 3, 3.15, -0.45, 0.45) }
+  k.box('concrete', -167, -163.8, 0, 2.7, -5.4, -2, true); k.box('roof', -167.5, -163.2, 2.7, 2.85, -6, -1.4); k.box('glass', -163.8, -163.77, 1, 2.1, -4.6, -2.8); k.box('boundary', -163.6, -163, 0, 1, -7.4, -5.6, true)
+  k.box('yellow', -163, -162.7, 0, 1.1, -1.5, -1.2); for (let q = 0; q < 8; q++) k.box(q % 2 ? 'maroon' : 'trim', -162.7 + q, -161.7 + q, 0.95, 1.05, -1.4, -1.32)
+  lamps.push({ x: -161, y: 3.4, z: -3, color: 0xffd9a0, power: 40, always: false }); perimeter('x', 7.4, edge[1], 0); perimeter('z', edge[2], 0, edge[0]); perimeter('z', edge[2], 0, edge[1])
   perimeter('x', edge[0], -56, -203.5); perimeter('z', edge[2], -203.5, -56); perimeter('x', -56, edge[1], edge[2])
 
   k.zone = 'drive'
   const flat = (mat: string, x0: number, x1: number, z0: number, z1: number, y: number) => k.quad(mat, [x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0])
   flat('drive', -7, 10.6, -212, 40, 0.012); flat('concrete', -145, -7, -158.6, -152.6, 0.012); flat('concrete', -7, 14, -206, -136, 0.016); flat('concrete', -24, -7, -236, -152.6, 0.012); flat('concrete', -56, -24, -205.6, -189, 0.012)
   for (const [a, b] of [[-5.6, -16], [-38, -60.4], [-81.6, -102], [-124, -134]]) flat('brick', 10.6, 11.2, Math.min(a, b), Math.max(a, b), 0.02)
+  flat('concrete', -163, -154, -11, 42, 0.012); flat('concrete', -154, -7, -10.6, -4.4, 0.012); flat('concrete', -154, -144.4, -14, -10.6, 0.012); flat('concrete', -148.4, -144.4, -158, -14, 0.012)
+  for (const [a, b, c, d] of [[-144.4, -144.2, -152, -14], [-144.2, -16, -10.8, -10.6]]) k.box('trim', a, b, 0, 0.12, c, d)
   // Kerbed beds in front of the blocks, and islands beside the porch
   const bed = (x0: number, x1: number, z0: number, z1: number) => {
     k.box('soil', x0, x1, 0, 0.14, z0, z1); k.quad('grass', [x0, 0.145, z1], [x1, 0.145, z1], [x1, 0.145, z0], [x0, 0.145, z0])
@@ -271,12 +288,12 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
       hs.push(window('x', z1, 1, x, 4.9, mid ? 2.6 : 1.7, mid ? 2.2 : 1.5, { surround: 'white' }))
       hs.push(window('x', z1, 1, x, 7.9, 1.2, 0.8, { surround: 'white', bars: 2 }))
     }
-    k.wall('x', 'blue', tower, x1, 0, 9, z1, z1 - 0.3, hs)
+    k.wall('x', 'steelblue', tower, x1, 0, 9, z1, z1 - 0.3, hs)
     // Overhanging pale top floor with tall glass, and the blue centre panel
     const up: Hole[] = []
-    for (let b = 0; b < n; b++) { const x = tower + (b + 0.5) * step; if (Math.abs(x - xc) > 6) up.push(window('x', z1 + 1.1, 1, x, 9.9, 2.5, 4, { glass: 'blueglass', bars: 2 })) }
+    for (let b = 0; b < n; b++) { const x = tower + (b + 0.5) * step; if (Math.abs(x - xc) > 6) up.push(window('x', z1 + 1.1, 1, x, 9.9, 2.5, 4, { glass: 'darkglass', bars: 2 })) }
     k.wall('x', 'white', tower, x1, 9, T, z1 + 1.1, z1 + 0.8, up, false); k.box('white', tower, x1, 8.9, 9.05, z1, z1 + 1.1, false, true)
-    k.box('blue', xc - 6, xc + 6, 9, T + 0.9, z1, z1 + 1.9, false, true); k.box('trim', xc - 4.9, xc + 4.9, 10, 14.7, z1 + 1.9, z1 + 1.95); k.box('blueglass', xc - 4.7, xc + 4.7, 10.2, 14.5, z1 + 1.95, z1 + 1.98)
+    k.box('steelblue', xc - 6, xc + 6, 9, T + 0.9, z1, z1 + 1.9, false, true); k.box('trim', xc - 4.9, xc + 4.9, 10, 14.7, z1 + 1.9, z1 + 1.95); k.box('darkglass', xc - 4.7, xc + 4.7, 10.2, 14.5, z1 + 1.95, z1 + 1.98)
     for (let q = 1; q < 8; q++) k.box('charcoal', xc - 4.7 + q * 1.175 - 0.03, xc - 4.7 + q * 1.175 + 0.03, 10.2, 14.5, z1 + 1.98, z1 + 2)
     for (const y of [11.6, 13]) k.box('charcoal', xc - 4.7, xc + 4.7, y, y + 0.05, z1 + 1.98, z1 + 2)
     for (let b = 0; b <= n; b += 2) k.box('white', tower + b * step - 0.15, tower + b * step + 0.15, 8.3, 8.9, z1, z1 + 1)
@@ -287,14 +304,14 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
       k.wall(axis, mat, a0, a1, 0, T, c, c - out * 0.3, h2)
       for (let y = 2.4; y < T; y += 2.2) k.slab(axis, 'white', a0, a1, y, y + 0.04, c, c + out * 0.015)
     }
-    flank('z', x0, -1, z0, z1, 7, 'blue'); flank('z', x1, 1, z0, z1, 6, 'blue'); flank('x', z0, -1, x0, x1, 12, 'cream')
-    k.wall('x', 'blue', x0, tower, 0, T, z1, z1 - 0.3, [])
+    flank('z', x0, -1, z0, z1, 7, 'steelblue'); flank('z', x1, 1, z0, z1, 6, 'steelblue'); flank('x', z0, -1, x0, x1, 12, 'cream')
+    k.wall('x', 'steelblue', x0, tower, 0, T, z1, z1 - 0.3, [])
     for (let y = 1.8; y < T; y += 1.7) k.box('white', x0, tower, y, y + 0.05, z1, z1 + 0.015)
     k.box('white', x0 - 0.3, tower, T, T + 0.5, z0, z1 + 0.3); k.gable('roof', 'white', tower - 0.2, x1 + 0.4, z0 - 0.4, z1 + 1.4, T, 3, 'x')
     put(sign('CMR TECHNICAL CAMPUS', 9, 1, { fg: '#24385c' }), tower - 0.22, T + 1.2, (z0 + z1) / 2, -Math.PI / 2)
     // Canopy, name and the black steps
     k.box('white', xc - 6.5, xc + 6.5, 3.95, 4.3, z1, z1 + 4.2, false, true); k.box('maroon', xc - 6.55, xc + 6.55, 3.85, 4.85, z1 + 4.2, z1 + 4.3, false, true); k.box('trim', xc - 6.6, xc + 6.6, 4.85, 4.95, z1, z1 + 4.35)
-    for (const s of [-1, 1]) { k.box('maroon', xc + s * 6.5 - 0.05, xc + s * 6.5 + 0.05, 3.85, 4.85, z1, z1 + 4.2); k.box('blue', xc + s * 6.1 - 0.4, xc + s * 6.1 + 0.4, 0, 4, z1 + 0.1, z1 + 1.2, true) }
+    for (const s of [-1, 1]) { k.box('maroon', xc + s * 6.5 - 0.05, xc + s * 6.5 + 0.05, 3.85, 4.85, z1, z1 + 4.2); k.box('steelblue', xc + s * 6.1 - 0.4, xc + s * 6.1 + 0.4, 0, 4, z1 + 0.1, z1 + 1.2, true) }
     put(sign('BLOCK-D', 5.2, 0.8, {}), xc, 4.36, z1 + 4.32, 0); k.box('black', xc - 3, xc + 3, P + 2.7, P + 3.15, z1, z1 + 0.05); put(sign('CENTRAL LIBRARY', 4.6, 0.36, { fg: '#e8d9b0' }), xc, P + 2.93, z1 + 0.06, 0)
     for (let q = 0; q < 5; q++) k.box('black', xc - 6.5, xc + 6.5, 0, P - q * 0.15, z1 + 1.3 + q * 0.38 - 0.38, z1 + 1.3 + q * 0.38)
     k.box('black', xc - 6.5, xc + 6.5, 0, P, z1 - 0.3, z1 + 0.95)
@@ -343,7 +360,7 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
     for (let b = 0; b < n; b++) {
       const a = g0 + b * s, y0 = 6.2, y1 = T - 0.35, d = z1 + 0.1, c = (y1 - y0) / 2, w = (s - 0.5) / 3
       const cell = (mat: string, i: number, j: number, h = 1) => k.box(mat, a + 0.25 + i * w, a + 0.25 + (i + 1) * w, y0 + j * c, y0 + (j + h) * c, z1, d)
-      cell('redbrown', 0, 1); cell('rubyred', 0, 0); cell('ochre', 1, 1); cell('blueglass', 1, 0); cell('blueglass', 2, 1); cell('green', 2, 0)
+      cell('redbrown', 0, 1); cell('rubyred', 0, 0); cell('ochre', 1, 1); cell('darkglass', 1, 0); cell('darkglass', 2, 1); cell('green', 2, 0)
       for (let y = y0 + 0.5; y < y1; y += 0.55) k.box('charcoal', a + 0.25, a + s - 0.25, y, y + 0.03, d, d + 0.01)
       k.box('white', a - 0.14, a + 0.14, y0, y1, z1, z1 + 0.5); k.box('white', a - 0.2, a + 0.2, 0, 5.2, z1 + 2.3, z1 + 2.7, true)
     }
@@ -355,7 +372,7 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
     lamps.push({ x: xc, y: 2.5, z: z1 + 1.6, color: 0xffe2b8, power: 12, always: false })
     put(sign('GYM & BADMINTON', 6, 0.6, {}), xc, 5.7, z1 + 2.92, 0)
     // Ends with tall blue strips, plain back, shallow curved roof
-    const ends = (c: number, out: number) => { const h: Hole[] = []; for (let b = 0; b < 6; b++) for (const [y, hh] of [[1, 2.6], [4.4, 2.8], [8, 2.6]]) h.push(window('z', c, out, z0 + 4 + b * 4.4, y, 1.3, hh, { glass: 'blueglass', bars: 2, surround: 'white' })); k.wall('z', 'grey', z0, z1, 0, T, c, c - out * 0.3, h) }
+    const ends = (c: number, out: number) => { const h: Hole[] = []; for (let b = 0; b < 6; b++) for (const [y, hh] of [[1, 2.6], [4.4, 2.8], [8, 2.6]]) h.push(window('z', c, out, z0 + 4 + b * 4.4, y, 1.3, hh, { glass: 'darkglass', bars: 2, surround: 'white' })); k.wall('z', 'grey', z0, z1, 0, T, c, c - out * 0.3, h) }
     ends(x0, -1); ends(x1, 1); k.wall('x', 'grey', x0, x1, 0, T, z0, z0 + 0.3, [])
     const seg = 14, arc = (q: number) => T + 0.3 + Math.sin((q / seg) * Math.PI) * 2.6, zz = (q: number) => z1 + 0.7 + (q / seg) * (z0 - 0.4 - z1 - 0.7)
     for (let q = 0; q < seg; q++) {
@@ -395,7 +412,7 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
     k.box('turf', i0, i0 + 8, 0.02, 0.03, zd, j1)
     for (let x = i0 + 1.5; x < i1 - 4; x += 5.2) if (Math.abs(x + 1.2 - xc) > 3.2) { k.box('charcoal', x - 0.05, x + 2.45, 0.35, 2.45, j1 - 0.07, j1 - 0.045); k.box('mirror', x, x + 2.4, 0.4, 2.4, j1 - 0.09, j1 - 0.07) }
     // Treadmills face the courts
-    for (let q = 0; q < 4; q++) { const x = -96 + q * 1.7, z = -166.6; k.box('black', x - 0.42, x + 0.42, 0.02, 0.2, z - 0.95, z + 0.95); k.box('rubber', x - 0.27, x + 0.27, 0.2, 0.215, z - 0.85, z + 0.85); for (const s2 of [-1, 1]) k.box('charcoal', x + s2 * 0.38 - 0.03, x + s2 * 0.38 + 0.03, 0.2, 1.25, z - 0.85, z - 0.78); k.box('black', x - 0.42, x + 0.42, 1.2, 1.32, z - 0.98, z - 0.72); k.box('blueglass', x - 0.2, x + 0.2, 1.32, 1.52, z - 0.9, z - 0.87) }
+    for (let q = 0; q < 4; q++) { const x = -96 + q * 1.7, z = -166.6; k.box('black', x - 0.42, x + 0.42, 0.02, 0.2, z - 0.95, z + 0.95); k.box('rubber', x - 0.27, x + 0.27, 0.2, 0.215, z - 0.85, z + 0.85); for (const s2 of [-1, 1]) k.box('charcoal', x + s2 * 0.38 - 0.03, x + s2 * 0.38 + 0.03, 0.2, 1.25, z - 0.85, z - 0.78); k.box('black', x - 0.42, x + 0.42, 1.2, 1.32, z - 0.98, z - 0.72); k.box('darkglass', x - 0.2, x + 0.2, 1.32, 1.52, z - 0.9, z - 0.87) }
     // Racks, cable tower, dumbbells
     for (const x of [-124, -120.5, -117]) { for (const s2 of [-1, 1]) for (const z of [-160.4, -159.4]) k.box('black', x + s2 * 0.7 - 0.04, x + s2 * 0.7 + 0.04, 0, 2.2, z - 0.04, z + 0.04, true); k.box('black', x - 0.74, x + 0.74, 2.14, 2.22, -160.44, -160.36); k.box('black', x - 0.74, x + 0.74, 2.14, 2.22, -159.44, -159.36) }
     k.box('charcoal', -103.6, -102.4, 0, 2.25, -160.2, -159.2, true); k.box('steel', -103.4, -102.6, 0.3, 1.6, -160.24, -160.2)
@@ -446,13 +463,13 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
     const [x0, x1, , z1] = hostel, T = 14
     k.box('pale', x0, x1, 0, T, hostel[2], z1); k.box('white', x0 - 0.4, x1 + 0.4, T, T + 0.5, hostel[2], z1 + 0.4)
     for (let x = x0 + 3; x < x1 - 1; x += 4) for (let f = 0; f < 4; f++) window('x', z1 + 0.17, 1, x, f * 3.4 + 1.1, 1.6, 1.4, { surround: 'white', ledge: true })
-    for (let x = x0 + 5; x < x1; x += 12) k.box('teal', x - 0.8, x + 0.8, 0, T, z1, z1 + 0.05)
+    for (let x = x0 + 5; x < x1; x += 12) k.box('steelblue', x - 0.8, x + 0.8, 0, T, z1, z1 + 0.05)
     put(sign('CMR GIRLS HOSTEL', 9, 1.1, { bg: '#f4efe4', fg: '#a3222d', font: 'Arial' }), (x0 + x1) / 2, 11, z1 + 0.3, 0)
     const [a0, a1, b0, b1] = shed
     k.box('cream', a0, a1, 0, 3.6, b0, b1, true); k.gable('redroof', 'cream', a0 - 0.8, a1 + 0.8, b0 - 0.6, b1 + 0.6, 3.6, 2, 'z')
     for (let z = b0 + 3; z < b1; z += 4.5) window('z', a1 + 0.17, 1, z, 1, 1.6, 1.3, { surround: 'white' })
     // Low houses to the south-west, warehouses to the west
-    const hue = ['cream', 'pale', 'white', 'peach', 'grey', 'skyblue']
+    const hue = ['cream', 'pale', 'white', 'grey', 'grey', 'steelblue']
     let seed = 7
     const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
     for (let q = 0; q < 90; q++) {
@@ -473,8 +490,18 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
   // Nothing grows through a roof
   const covered = [...wings.map((w) => w.rect), library, gym, canteen, hostel, shed]
   const tree = (x: number, z: number, s = 1, solid = true) => { if (covered.some((r) => inside(r, x, z, 2.6))) return; trees.push({ kind: rnd() < 0.55 ? 'tree-a' : 'tree-b', x, z, s: s * (0.85 + rnd() * 0.35), r: rnd() * 6 }); if (solid) k.solid(x - 0.25, x + 0.25, -1, 6, z - 0.25, z + 0.25) }
-  for (const z of [-9, -17, -24, -33, -41, -52, -61, -93, -103, -114, -125, -133, -143]) tree(-11.6 + rnd() * 1.4 - 0.7, z + rnd() * 2, 0.9)
-  for (const [x, z] of [[-16, -5], [-30, -6], [-44, -5], [-58, -6], [-74, -5], [-92, -6], [-108, -5], [-126, -6], [-143, -8], [18, -141], [26, -146], [34, -142], [44, -147], [55, -142], [22, -158], [36, -162], [50, -158], [26, -176], [44, -180], [56, -172], [20, -198], [38, -204], [54, -214], [16, -222], [30, -226], [-14, -168], [-14, -182], [-60, -197], [-75, -198], [-92, -198], [-110, -198], [-130, -198], [-140, -170], [-146, -186], [-30, -156.2], [-68, -156.3], [-90, -156.3], [-124, -156.3], [-152, -60], [-156, -84], [-150, -96], [-158, -30], [-150, -155], [-160, -165]]) tree(x, z)
+  // The drive has a thick line of trees with a hedge under it. Each tree is two crowns turned against each other.
+  for (const z of [-8, -14.5, -21, -31.5, -38, -44.5, -52.5, -59, -65, -90, -96.5, -103, -108.5, -116.5, -123, -129.5, -136, -143]) {
+    const x = -12.4 + rnd() * 1, at = z + rnd(), size = 0.92 + rnd() * 0.16
+    tree(x, at, size); const t = trees[trees.length - 1]; trees.push({ ...t, r: t.r + 2.2, s: t.s * 0.94 })
+    for (const d of [-2.4, 0.9]) trees.push({ kind: 'bush', x: x - 0.6 + rnd() * 0.5, z: at + d, s: 1.5 + rnd() * 0.7, r: rnd() * 6 })
+  }
+  // Hedge between the ground and the east road, and planting in front of the library and gym
+  for (let z = -18; z > -112; z -= 2.1) trees.push({ kind: 'bush', x: -142.9 + rnd() * 0.8, z, s: 2.3 + rnd() * 0.9, r: rnd() * 6 })
+  for (const z of [-24, -36, -49, -63, -78, -92, -106]) tree(-142.6, z, 0.7)
+  for (let x = -74; x < -24; x += 2.3) if (Math.abs(x + 51) > 8) trees.push({ kind: 'bush', x: x + rnd(), z: -156.6 + rnd() * 0.7, s: 1.3 + rnd() * 1.1, r: rnd() * 6 })
+  for (let x = -128; x < -84; x += 2.2) if (Math.abs(x + 107) > 4) trees.push({ kind: 'bush', x: x + rnd(), z: -154.3 + rnd() * 0.5, s: 1.3 + rnd() * 1, r: rnd() * 6 })
+  for (const [x, z] of [[-16, -2.4], [-30, -2.4], [-44, -2.4], [-58, -2.4], [-74, -2.4], [-92, -2.4], [-108, -2.4], [-126, -2.4], [18, -141], [26, -146], [34, -142], [44, -147], [55, -142], [22, -158], [36, -162], [50, -158], [26, -176], [44, -180], [56, -172], [20, -198], [38, -204], [54, -214], [16, -222], [30, -226], [-14, -168], [-14, -182], [-60, -197], [-75, -198], [-92, -198], [-110, -198], [-130, -198], [-140, -170], [-146, -186], [-30, -156.2], [-68, -156.3], [-90, -156.3], [-124, -156.3], [-155, -60], [-157, -84], [-159, -96], [-158, -30], [-153, -152], [-160, -165]]) tree(x, z)
   for (let q = 0; q < 70; q++) { const a = rnd() * Math.PI * 2, r = 1 + rnd() * 0.9, x = -50 + Math.cos(a) * 150 * r, z = -118 + Math.sin(a) * 165 * r; if ((x < -172 || x > 72 || z > 56 || z < -270) && !(z > 38 && z < 56)) tree(x, z, 1.15, false) }
   for (let z = -10; z > -132; z -= 7) trees.push({ kind: 'palm', x: 63.6, z, s: 0.95 + rnd() * 0.3, r: rnd() * 6 })
   for (const x of [18, 25, 33, 42, 51, 58]) trees.push({ kind: 'palm', x, z: -137.4, s: 1 + rnd() * 0.3, r: rnd() * 6 })
@@ -505,7 +532,7 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
   clay(-104, -140, 20, 15, true, (c, px) => { for (let x = 2; x < 20; x += 2) { c.beginPath(); c.moveTo(px(x), 0); c.lineTo(px(x), px(15)); c.stroke() } h(c, px, 20, 7.5) })
   clay(-31, -112, 9, 7.5, true, (c, px) => { for (const x of [0.7, 2.4, 4.5, 6.6, 8.3]) { c.beginPath(); c.moveTo(px(x), 0); c.lineTo(px(x), px(7.5)); c.stroke() } })
   decal(pitch.x, pitch.z, 26, 40, (c, px) => { const g = c.createRadialGradient(px(13), px(20), px(3), px(13), px(20), px(13)); g.addColorStop(0, 'rgba(176,96,66,.6)'); g.addColorStop(1, 'rgba(176,96,66,0)'); c.fillStyle = g; c.fillRect(0, 0, px(26), px(40)) })
-  decal(pitch.x, pitch.z, 5, 24, (c, px) => { c.fillStyle = '#6e6a5e'; c.fillRect(px(0.98), px(0.8), px(3.05), px(22.4)); worn(c, px(5), px(24), 160, 'rgba(180,160,130,.12)'); for (const s of [0, 1]) { c.save(); if (s) { c.translate(0, px(24)); c.scale(1, -1) } h(c, px, 0); c.beginPath(); c.moveTo(px(0.4), px(3.16)); c.lineTo(px(4.6), px(3.16)); c.moveTo(px(1.18), px(1.94)); c.lineTo(px(3.82), px(1.94)); c.stroke(); c.restore() } })
+  decal(pitch.x, pitch.z, 5, 24, (c, px) => { c.fillStyle = '#4b473f'; c.fillRect(px(0.98), px(0.8), px(3.05), px(22.4)); worn(c, px(5), px(24), 160, 'rgba(180,160,130,.12)'); for (const s of [0, 1]) { c.save(); if (s) { c.translate(0, px(24)); c.scale(1, -1) } h(c, px, 0); c.beginPath(); c.moveTo(px(0.4), px(3.16)); c.lineTo(px(4.6), px(3.16)); c.moveTo(px(1.18), px(1.94)); c.lineTo(px(3.82), px(1.94)); c.stroke(); c.restore() } })
   const G = (x: number, z: number) => heightAt(x, z)
   for (const s of [-1, 1]) {
     const z = pitch.z + s * (pitch.length / 2), y = G(pitch.x, z)
@@ -533,8 +560,9 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
       const inGround = x > ground[0] && x < ground[1] && z > ground[2] && z < ground[3]
       const y = heightAt(x, z), noise = Math.sin(x * 0.13 + 1.7) * Math.cos(z * 0.11) + Math.sin(x * 0.31 - z * 0.23) * 0.5
       const middle = Math.max(0, 1 - Math.hypot(x - pitch.x, z - pitch.z) / 34)
-      let green = inGround ? 0.34 + noise * 0.26 - middle * 0.5 : 0.62 + noise * 0.28
-      if (x > 62 || x < -145) green = 0.45 + noise * 0.35
+      let green = inGround ? 0.1 + noise * 0.24 - middle * 0.4 : 0.44 + noise * 0.3
+      if (x > 62 || x < -145) green = 0.32 + noise * 0.3
+      if (x <= -176 || x >= 76 || z <= -262 || z >= 56) green = 0.3
       p.push(x, y - 0.012, z); u.push(x / 3.2, z / 3.2); w.push(Math.max(0, Math.min(1, green)))
     }
     const row = xs.length

@@ -29,10 +29,10 @@ test('a campus day is 15 real minutes with the sun up at noon and down at midnig
   assert.ok(sunAt(12).y > 0.7)
   assert.ok(sunAt(0).y < -0.7)
 })
-test('practice play charges for food and caps chores at three a day', async () => {
+test('practice play charges for food and caps chores each day', async () => {
   const b = practice(), food = foods[0]
   await assert.rejects(b.buyFood(food.id))
-  for (let k = 0; k < 3; k++) await b.completeChore('pick-litter')
+  for (let k = 0; k < 5; k++) await b.completeChore('pick-litter')
   await assert.rejects(b.completeChore('pick-litter'))
-  assert.equal((await b.me()).points, 30)
+  assert.equal((await b.me()).points, 25)
 })

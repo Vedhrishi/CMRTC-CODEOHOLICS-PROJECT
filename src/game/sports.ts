@@ -1,7 +1,7 @@
 import * as THREE from 'three'
-import { court, heightAt, pitch } from './plan'
+import { court, goal, heightAt, pitch } from './plan'
 
-export type Sport = 'basketball' | 'cricket' | 'badminton'
+export type Sport = 'basketball' | 'cricket' | 'badminton' | 'football'
 export type BallMsg = { sport: Sport; x: number; y: number; z: number; vx: number; vy: number; vz: number }
 export type Meter = { value: number; from: number; to: number; label: string }
 export type SportHud = { title: string; score: string; note: string; help: string; meter?: Meter }
@@ -227,5 +227,53 @@ export class Badminton {
       b.live = false; this.rest = false; this.pause = 0.8
     }
     return msg
+  }
+}
+
+// ------------------------------------------------------------------ Football
+/** Shots at the north-west goal, with a keeper who drifts across the line. */
+export class Football {
+  ball: Ball
+  goals = 0; shots = 0
+  charge = 0; charging = false
+  note = 'Run onto the ball, hold to shoot'
+  keeper = new THREE.Vector3(goal.x, heightAt(goal.x, goal.z), goal.z - 0.5)
+  private wait = 0
+  private t = 0
+  constructor(mesh: THREE.Object3D) { this.ball = new Ball(mesh, 0.11, 9.8, 0.6, 0.25); this.reset(); }
+  reset() { this.ball.set({ x: goal.x, y: heightAt(goal.x, goal.spot) + 0.11, z: goal.spot, vx: 0, vy: 0, vz: 0 }); this.wait = 0 }
+  near(p: THREE.Vector3) { return Math.hypot(this.ball.p.x - p.x, this.ball.p.z - p.z) < 1.5 && this.ball.p.y - p.y < 1.2 }
+  kick(p: THREE.Vector3, yaw: number, lift: number): BallMsg | undefined {
+    const power = this.charge
+    this.charging = false; this.charge = 0
+    if (!this.near(p)) { this.note = 'Too far from the ball'; return }
+    const sp = 7 + power * 17, up = Math.max(0.04, lift + 0.1 + power * 0.1), b = this.ball
+    this.shots++; this.note = 'Shot'
+    b.set({ x: b.p.x, y: b.p.y, z: b.p.z, vx: Math.sin(yaw) * sp, vy: sp * up, vz: Math.cos(yaw) * sp })
+    return { sport: 'football', x: b.p.x, y: b.p.y, z: b.p.z, vx: b.v.x, vy: b.v.y, vz: b.v.z }
+  }
+  receive(m: Omit<BallMsg, 'sport'>) { this.ball.set(m); this.wait = 0 }
+  update(dt: number, me: THREE.Vector3, vel: THREE.Vector3, playing: boolean, keeper: boolean): BallMsg | undefined {
+    const b = this.ball, p = b.p, z0 = p.z
+    this.t += dt
+    if (this.charging) this.charge = Math.min(1, this.charge + dt * 0.9)
+    this.keeper.x = goal.x + Math.sin(this.t * 1.1) * 0.95
+    b.step(dt)
+    let out: BallMsg | undefined
+    // Running into the ball nudges it along
+    if (playing && !this.charging && vel.lengthSq() > 1 && Math.hypot(p.x - me.x, p.z - me.z) < 0.55 && b.v.lengthSq() < vel.lengthSq() * 1.2) {
+      const s = vel.length() * 1.35
+      b.set({ x: p.x, y: p.y, z: p.z, vx: (vel.x / vel.length()) * s, vy: 0.4, vz: (vel.z / vel.length()) * s })
+      out = { sport: 'football', x: p.x, y: p.y, z: p.z, vx: b.v.x, vy: b.v.y, vz: b.v.z }
+    }
+    const y = p.y - heightAt(goal.x, goal.z)
+    if (!this.wait && keeper && z0 < goal.z - 0.5 && p.z >= goal.z - 0.5 && Math.abs(p.x - this.keeper.x) < 0.5 && y < 1.9) { b.v.z *= -0.4; b.v.x += rnd(2); p.z = goal.z - 0.55; this.wait = 1.6; if (playing) this.note = 'Saved' }
+    else if (!this.wait && z0 < goal.z && p.z >= goal.z) {
+      if (Math.abs(p.x - goal.x) < goal.w / 2 - 0.1 && y < goal.h - 0.1) { if (playing) { this.goals++; this.note = 'Goal' } b.v.multiplyScalar(0.15); this.wait = 1.6 }
+      else { if (playing) this.note = 'Wide'; this.wait = 1 }
+    }
+    if (this.wait && (this.wait -= dt) <= 0) this.reset()
+    else if (playing && !this.wait && Math.hypot(p.x - goal.x, p.z - goal.spot) > 26) this.reset()
+    return out
   }
 }

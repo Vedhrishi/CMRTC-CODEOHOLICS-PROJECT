@@ -123,6 +123,7 @@ function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Soc
             <button onClick={() => game.open('jobs')}><kbd>J</kbd> Chores</button>
             <button onClick={() => game.open('news')}><kbd>N</kbd> Events{ui.unread > 0 && <span className={css.badge}>{ui.unread}</span>}</button>
             <button onClick={() => game.open('board')}><kbd>Tab</kbd> Leaderboard</button>
+            {!ui.practice && <button onClick={() => game.open('chat')}><kbd>T</kbd> Chat</button>}
             <button onClick={() => game.open('help')}><kbd>H</kbd> Help</button>
           </nav>
           {ui.job && <p className={css.job}>{ui.job.name} <b>{ui.job.done} of {ui.job.total}</b></p>}
@@ -157,12 +158,11 @@ function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Soc
       {ui.panel === 'food' && <Menu game={game} ui={ui} close={close} />}
       {ui.panel === 'jobs' && (
         <Panel title="Chores" close={close}>
-          <p>Each one pays 20 XP and 10 points, up to 3 times a day.</p>
           <ul className={css.list}>
             {chores.map((c) => (
               <li key={c.id}>
-                <span><b>{c.name}</b><small>{me.choresToday[c.id] ?? 0} of 3 done today</small></span>
-                <button disabled={(me.choresToday[c.id] ?? 0) >= 3} onClick={() => game.takeJob(c.id)}>Start</button>
+                <span><b>{c.name}</b><small>{c.xp} XP and {c.points} points, {me.choresToday[c.id] ?? 0} of {c.perDay} done today</small></span>
+                <button disabled={(me.choresToday[c.id] ?? 0) >= c.perDay} onClick={() => game.takeJob(c.id)}>Start</button>
               </li>
             ))}
           </ul>
@@ -173,10 +173,10 @@ function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Soc
           <ul className={css.keys}>
             {[['W A S D', 'Move'], ['Shift', 'Sprint'], ['C', 'Walk slowly'], ['Space', 'Jump'], ['Mouse', 'Look, click to play a shot'], ['E', 'Use or start'], ['Q', 'Stop or stand up'], ['G', 'Wave'], ['J', 'Chores'], ['Tab', 'Leaderboard'], ['N', 'Events and notices'], ['M', 'Sound'], ...(ui.practice ? [] : [['T', 'Chat']]), ['H', 'This help']].map(([k, t]) => <li key={k}><kbd>{k}</kbd> {t}</li>)}
           </ul>
-          <p>Time on campus earns points. Sport on the ground and courts pays 5 tokens a minute, which buy food in the canteen. Food restores energy.</p>
-          <p>The gym opens at level 2 and the library at level 3. A campus day lasts 15 minutes.</p>
+          <p>Time on campus earns points. Cricket, football, basketball and badminton pay 5 tokens a minute, which buy food in the canteen. Food restores energy.</p>
+          <p>The gym opens at level 2 and the library at level 3. Stairs in Blocks A, B and C lead to the upper galleries. A campus day lasts 15 minutes.</p>
           {me.admin && <p><a href="/play/admin">Open the admin page</a></p>}
-          <button className={css.main} onClick={close}>Start walking</button>
+          <span className={css.ends}><button className={css.main} onClick={close}>Start walking</button>{opt.signOut && <button onClick={() => void opt.signOut!().then(() => location.reload())}>Sign out</button>}</span>
         </Panel>
       )}
     </>
@@ -221,7 +221,7 @@ function Picker({ game, ui }: { game: Game; ui: Ui }) {
       </div>
       <label>
         Name other players will see
-        <input value={name} onChange={(e) => set(e.target.value)} minLength={2} maxLength={24} required autoComplete="nickname" />
+        <input value={name} onChange={(e) => set(e.target.value)} minLength={3} maxLength={20} pattern="[A-Za-z0-9][A-Za-z0-9 _.\-]{2,19}" title="3 to 20 letters, numbers, spaces, _ . or -, starting with a letter or number" required autoComplete="nickname" />
       </label>
       <button className={css.main} disabled={busy}>{busy ? 'Walking in…' : 'Walk in'}</button>
       {error && <p className={css.warn}>{error}</p>}
@@ -327,6 +327,7 @@ function Touch({ game, ui }: { game: Game; ui: Ui }) {
       <div ref={pad} role="application" aria-label="Move" className={css.pad} onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); go(e) }} onPointerMove={(e) => e.buttons && go(e)} onPointerUp={end} onPointerCancel={end}><i style={{ transform: `translate(${at[0] * 38}px, ${at[1] * 38}px)` }} /></div>
       <div className={css.taps}>
         {(ui.sport || ui.prompt?.key === 'Q') && <button {...key('KeyQ')}>Stop</button>}
+        {(ui.sport?.title === 'Batting' || ui.sport?.title === 'Bowling') && <button {...key('KeyR')}>{ui.sport.title === 'Batting' ? 'Bowl' : 'Bat'}</button>}
         {ui.sport && <button {...key('Mouse')}>Play</button>}
         {ui.prompt?.key === 'E' && <button {...key('KeyE')}>Use</button>}
         {!ui.sport && <button {...key('Space')}>Jump</button>}
