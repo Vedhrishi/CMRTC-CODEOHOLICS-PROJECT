@@ -66,7 +66,7 @@
   .pause .find { width: 210px; top: 17%; max-height: 74%; gap: 5px; } .pause input { min-height: 36px; } .share i { margin-top: 3px; }
   .tools { grid-auto-flow: column; top: 17%; } .pause .foot { display: none; } .pause .word { margin: 3px 0; font-size: 16px; max-width: 64ch; }
   .facts { columns: 2; column-gap: 34px; width: min(640px, 100%); } .facts div { font-size: 16px; padding: 2px 0; break-inside: avoid; }
-  .body { padding: 44px 9vw 18px; } .full { padding: 0; }
+  .body { padding: 44px 9vw 22px; gap: 0; } .pause button.line { min-height: 36px; } .full { padding: 0; }
   .info { max-width: calc(92% - 230px); }
 }
 @media (prefers-reduced-motion: reduce) { .sheet, .on .sheet, .line::before, .line span { transition: none; } .sheet i, .on .name, .on .body { animation: none; } }

@@ -103,7 +103,7 @@ export default function Pause({ game, ui, links, touch, signOut }: Props) {
         {page === 'leave' && <Leave game={game} ui={ui} Line={Line} back={back} out={out} />}
         {page === 'map' && <Chartroom game={game} touch={touch} share={share} back={back} />}
       </div>
-      {page !== 'map' && <p className={css.foot}>{touch ? 'The campus keeps going while you are here.' : 'Arrow keys and Enter to choose, Esc to go back. The campus keeps going while you are here.'}</p>}
+      {page !== 'map' && <p className={css.foot}>{touch ? 'The campus keeps going while you are here.' : 'Arrow keys and Enter to choose, Esc to go back. The campus keeps going while you are here.'}{game.voice && game.voice.ui.mic !== 'off' && ' Your mic is still on.'}</p>}
     </div>
   )
 }
