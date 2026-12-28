@@ -4,7 +4,7 @@ The game at `/play` keeps accounts, points and graffiti in Supabase, and passes 
 
 ## What is already live
 
-- **Database:** migrations 0003, 0004 and 0005 are loaded in the project `sxtpbrmdhkxneyfokxmb`. Make later changes in new migration files, not by editing those.
+- **Database:** migrations 0003 to 0007 are loaded in the project `sxtpbrmdhkxneyfokxmb`. Make later changes in new migration files, not by editing those.
 - **Website:** https://people-of-cmrtc.vercel.app, on Vercel. It builds one exact commit, so a push does not change it.
 - **Live room:** `cmrtc-live` runs at `wss://cmrtc-live.codeoholics-cmrtc.workers.dev`.
 - **Still to do:** steps 3 and 4 of section 1, then section 3.
