@@ -8,7 +8,7 @@ export type Campus = {
   group: THREE.Group
   boxes: Box[]
   lamps: Lamp[]
-  trees: { kind: 'tree-a' | 'tree-b' | 'bush' | 'palm'; x: number; z: number; s: number; r: number }[]
+  trees: { kind: 'tree-a' | 'tree-b' | 'bush' | 'palm'; x: number; z: number; s: number; r: number; light?: boolean }[]
   props: { model: string; x: number; y: number; z: number; s: number; r: number }[]
   doors: Record<'library' | 'gym', Box[]>
   interiors: { zone: string; rect: Rect; mesh: THREE.Object3D[] }[]
@@ -144,7 +144,7 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
     for (const [axis, c, out, a0, a1] of [['z', cx0, 1, cz0, cz1], ['z', cx1, -1, cz0, cz1], ['x', cz0, 1, cx0, cx1], ['x', cz1, -1, cx0, cx1]] as [Axis, number, number, number, number][]) {
       const back = c - out * 2, open = axis === 'z' && c === cx0
       if (!open) k.slab(axis, 'cream', a0 - 2, a1 + 2, 0, H, back, back - out * 0.1, true)
-      else k.slab(axis, 'cream', a0 - 2, a1 + 2, STOREY, H, back, back - out * 0.1)
+      else k.slab(axis, 'cream', a0 - 2, a1 + 2, STOREY, H, back, back - out * 0.1, true)
       for (let f = 0; f < 5; f++) {
         const y = f * STOREY
         if (f) { k.slab(axis, 'white', a0, a1, y - 0.3, y, c, back); k.slab(axis, f % 2 ? 'blue' : 'white', a0, a1, y, y + 1, c, c - out * 0.14); k.slab(axis, 'steel', a0, a1, y + 1.02, y + 1.07, c - out * 0.04, c - out * 0.1) }
@@ -493,7 +493,7 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
   // The drive has a thick line of trees with a hedge under it. Each tree is two crowns turned against each other.
   for (const z of [-8, -14.5, -21, -31.5, -38, -44.5, -52.5, -59, -65, -90, -96.5, -103, -108.5, -116.5, -123, -129.5, -136, -143]) {
     const x = -12.4 + rnd() * 1, at = z + rnd(), size = 0.92 + rnd() * 0.16
-    tree(x, at, size); const t = trees[trees.length - 1]; trees.push({ ...t, r: t.r + 2.2, s: t.s * 0.94 })
+    tree(x, at, size); const t = trees[trees.length - 1]; trees.push({ ...t, light: true, r: t.r + 2.2, s: t.s * 0.94 })
     for (const d of [-2.4, 0.9]) trees.push({ kind: 'bush', x: x - 0.6 + rnd() * 0.5, z: at + d, s: 1.5 + rnd() * 0.7, r: rnd() * 6 })
   }
   // Hedge between the ground and the east road, and planting in front of the library and gym

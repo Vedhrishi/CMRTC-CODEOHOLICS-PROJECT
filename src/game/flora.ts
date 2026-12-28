@@ -26,6 +26,8 @@ const sway = (mat: THREE.Material, amount: number, solid = false) => {
 }
 type Part = { geometry: THREE.BufferGeometry; material: THREE.Material }
 type Spot = Campus['trees'][number]
+/** The sun's shadow map covers 70 m each way, so its corners are just inside this. */
+const SHADED = 104
 
 function palm(): Part[] {
   const p: number[] = [], n: number[] = [], u: number[] = [], i: number[] = []
@@ -53,7 +55,7 @@ function palm(): Part[] {
 
 export class Flora {
   group = new THREE.Group()
-  private sets: { spots: Spot[]; near: THREE.InstancedMesh[]; far: THREE.InstancedMesh[] }[] = []
+  private sets: { spots: Spot[]; near: THREE.InstancedMesh[]; far: THREE.InstancedMesh[]; rest: THREE.InstancedMesh[] }[] = []
   private last = new THREE.Vector3(1e6, 0, 0)
   constructor(private trees: Spot[]) {}
   async load(loader: GLTFLoader, base: string) {
@@ -88,7 +90,7 @@ export class Flora {
       this.group.add(m)
       return m
     })
-    this.sets.push({ spots, near: make(near, true), far: near === far ? [] : make(far, kind !== 'bush') })
+    this.sets.push({ spots, near: make(near, true), far: near === far ? [] : make(far, kind !== 'bush'), rest: near === far || kind === 'bush' ? [] : make(far, false) })
   }
   private grass() {
     const t = canvasTexture(256, 128, (c, w, h) => { for (let k = 0; k < 90; k++) { const x = 8 + Math.random() * (w - 16), l = 34 + Math.random() * 84; c.strokeStyle = ['#6f8f3a', '#86a145', '#58772d', '#a3a758'][k % 4]; c.lineWidth = 2.4; c.beginPath(); c.moveTo(x, h); c.quadraticCurveTo(x + 2, h - l * 0.6, x + (Math.random() - 0.5) * 34, h - l); c.stroke() } })
@@ -111,21 +113,23 @@ export class Flora {
       m.count = k; m.receiveShadow = true; m.computeBoundingSphere(); this.group.add(m)
     }
   }
-  /** Full trees close to the player, light ones beyond. */
+  /** Full trees close to the player, light ones beyond, and no shadows where the sun's shadow map doesn't reach. */
   update(focus: THREE.Vector3, reach: number, force = false) {
     if (!force && this.last.distanceToSquared(focus) < 16) return
     this.last.copy(focus)
     const o = new THREE.Object3D()
     for (const s of this.sets) {
-      let n = 0, f = 0
+      let n = 0, f = 0, e = 0
       for (const t of s.spots) {
         o.position.set(t.x, heightAt(t.x, t.z) - 0.04, t.z); o.rotation.y = t.r; o.scale.setScalar(t.s); o.updateMatrix()
-        const close = !s.far.length || (t.x - focus.x) ** 2 + (t.z - focus.z) ** 2 < reach * reach * (t.kind === 'bush' ? 0.3 : 1)
-        for (const m of close ? s.near : s.far) m.setMatrixAt(close ? n : f, o.matrix)
-        close ? n++ : f++
+        const d = (t.x - focus.x) ** 2 + (t.z - focus.z) ** 2
+        if (!s.far.length || (!t.light && d < reach * reach * (t.kind === 'bush' ? 0.3 : 1))) { for (const m of s.near) m.setMatrixAt(n, o.matrix); n++ }
+        else if (s.rest.length && d > SHADED * SHADED) { for (const m of s.rest) m.setMatrixAt(e, o.matrix); e++ }
+        else { for (const m of s.far) m.setMatrixAt(f, o.matrix); f++ }
       }
       for (const m of s.near) { m.count = n; m.instanceMatrix.needsUpdate = true }
       for (const m of s.far) { m.count = f; m.instanceMatrix.needsUpdate = true }
+      for (const m of s.rest) { m.count = e; m.instanceMatrix.needsUpdate = true }
     }
   }
 }

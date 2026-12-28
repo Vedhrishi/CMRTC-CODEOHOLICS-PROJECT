@@ -143,7 +143,7 @@ export class Game {
     const jobs: Promise<unknown>[] = [this.flora.load(this.loader, this.opt.base), this.props(), this.people.moves(), this.cast(), new Promise<void>((ok) => { manager.onLoad = () => ok(); manager.onError = (u) => console.warn('Missing file', u) })]
     await Promise.all(jobs.map((j) => j.then(() => this.set({ progress: 0.25 + (0.7 * ++done) / jobs.length }))))
     if (this.dead) return
-    this.flora.update(this.pos, 34, true)
+    this.flora.update(this.pos, 26, true)
     this.listen()
     this.resize()
     this.due = performance.now()
@@ -713,7 +713,7 @@ export class Game {
     const focus = phase === 'play' || phase === 'pick' ? (phase === 'play' ? this.pos : new THREE.Vector3(5, 0, -71)) : this.camera.position
     const at = placeAt(this.pos.x, this.pos.z), room = phase === 'play' && this.indoors(at.id)
     this.day.update(dt, this.now(), focus, room, phase === 'play' ? this.hourOverride : this.hourOverride ?? (phase === 'pick' ? 9.2 : 16.9))
-    this.flora.update(focus, this.ui.scale < 0.7 ? 24 : 34)
+    this.flora.update(focus, this.ui.scale < 0.7 ? 18 : 26)
     for (const i of this.campus.interiors) { const see = inside(i.rect, this.camera.position.x, this.camera.position.z, 34); for (const m of i.mesh) m.visible = see }
     this.renderer.shadowMap.needsUpdate = this.ui.scale >= 0.7 ? this.frame % 2 === 0 : this.frame % 3 === 0
     if (phase === 'play') {

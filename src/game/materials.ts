@@ -38,9 +38,9 @@ export function makeMaterials(base: string, loader: THREE.TextureLoader) {
     m[name] = new THREE.MeshStandardMaterial({ color, roughness, ...extra })
   }
   // Outside
-  surface('white', 'plaster', 0xffffff, 3)
-  surface('pale', 'plaster', 0xe0e0de, 3)
-  surface('grey', 'plaster', 0xc6c4c0, 3)
+  surface('white', 'plaster', 0xe9f1ff, 3)
+  surface('pale', 'plaster', 0xd3dbe5, 3)
+  surface('grey', 'plaster', 0xb8bfc8, 3)
   surface('blue', 'plaster', 0x5f97d8, 3)
   surface('steelblue', 'plaster', 0xa6d2ee, 3)
   surface('teal', 'plaster', 0x3b7fa6, 3)
