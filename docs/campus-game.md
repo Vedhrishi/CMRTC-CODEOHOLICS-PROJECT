@@ -21,3 +21,10 @@ F greets the closest person. Campus people answer at once; another player sees a
 The seating steps drop 1.92 m from the drive to the ground in six steps. Their height is a guess, since the recording is aerial.
 
 `public/game/people/moves.glb` holds the recorded movements. `people.ts` blends them by speed and places the feet on steps. The recording sets the outside colours and the college's public tour sets the interiors.
+
+## Added 28 December, evening
+
+- **Auditorium** above the library (level 3): stairs in Block D's tower, stage, seats. `hall` in `plan.ts`, built in `hall.ts`. Its look follows the college tour; the place in the building is a choice.
+- **Remembrance garden** at the south end: one permanent name plate per player (`garden`, `markWalls` in `plan.ts`; `garden.ts`).
+- **Look** (L): colours, glasses, cap, bag, pattern and ID card (`looks.ts`, `Wardrobe.tsx`). Three saved changes, enforced by the server once migration 0012 is loaded. `public/game/people/*-parts.png` tell the shader which part of each texture is which.
+- **Classroom doors** swing open and walk you in (`classDoors`).
