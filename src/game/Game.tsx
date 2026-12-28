@@ -243,7 +243,7 @@ function Picker({ game, ui }: { game: Game; ui: Ui }) {
       </div>
       <label>
         {ui.practice ? 'Your name' : 'Your real name. Other players see it, and you can’t change it later.'}
-        <input value={name} onChange={(e) => set(e.target.value)} minLength={3} maxLength={40} pattern="[A-Za-z][A-Za-z .'\-]{2,39}" title="3 to 40 English letters, without numbers" required autoComplete="name" />
+        <input value={name} onChange={(e) => set(e.target.value)} minLength={2} maxLength={60} pattern="[A-Za-z][A-Za-z .'’\-]+" title="English letters only, without numbers" required autoComplete="name" />
       </label>
       <button className={css.main} disabled={busy}>{busy ? 'Walking in…' : 'Walk in'}</button>
       {error && <p className={css.warn}>{error}</p>}

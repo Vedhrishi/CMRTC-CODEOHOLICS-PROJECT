@@ -43,7 +43,7 @@ export default function Admin({ inside = false }: { inside?: boolean }) {
   const [data, set] = useState<AdminData>(),
     [search, find] = useState(''),
     [error, fail] = useState(''),
-    [ask, choose] = useState<{ id: string; name: string; action: Ask }>(),
+    [ask, choose] = useState<{ id: string; name: string; action: Ask; wrong?: string }>(),
     [reason, write] = useState(''),
     [wall, pick] = useState(''),
     [drawings, show] = useState<Painted[]>([])
@@ -67,8 +67,10 @@ export default function Admin({ inside = false }: { inside?: boolean }) {
     try {
       await call(name, args)
       await load()
+      return ''
     } catch (e) {
       fail((e as Error).message)
+      return (e as Error).message
     }
   }
   async function look(id: string) {
@@ -253,10 +255,11 @@ export default function Admin({ inside = false }: { inside?: boolean }) {
             style={{ maxWidth: 420 }}
             onSubmit={async (e) => {
               e.preventDefault()
+              let wrong = ''
               if (ask.action === 'rename' || ask.action === 'erase')
-                await act('admin_' + ask.action, { player: ask.id, name: reason })
-              else await player(ask.id, ask.action, reason)
-              choose(undefined)
+                wrong = await act('admin_' + ask.action, { player: ask.id, name: reason })
+              else wrong = await player(ask.id, ask.action, reason)
+              choose(wrong ? { ...ask, wrong } : undefined)
             }}
           >
             <h1>
@@ -266,6 +269,7 @@ export default function Admin({ inside = false }: { inside?: boolean }) {
               {asks[ask.action][1]}
               <input className={css.field} required maxLength={300} autoFocus value={reason} onChange={(e) => write(e.target.value)} />
             </label>
+            {ask.wrong && <p className={css.warn}>{ask.wrong}</p>}
             <div className={css.row}>
               <button className={css.main}>{asks[ask.action][2]}</button>
               <button type="button" onClick={() => choose(undefined)}>

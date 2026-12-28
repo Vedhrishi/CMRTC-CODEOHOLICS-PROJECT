@@ -52,8 +52,9 @@ begin
  perform pg_temp.fails($q$select public.game_join('Admin','{}')$q$,'That name is reserved');
  for i in 1..4 loop perform pg_temp.fails(format('select public.game_join(%L,''{}'')',(array['Owner','The Owner','Staff','Asha CMRTC'])[i]),'That name is reserved');end loop;
  perform pg_temp.fails($q$select public.game_join('A.s.h.a','{}')$q$,'Someone already has that name%');
- for i in 1..12 loop perform pg_temp.fails(format('select public.game_join(%L,''{}'')',(array['0wner','Rahul99','xX_King_Xx','Test','Player','Batman','aaaa','Qwerty','Bcdfg','Mr Fuck','A B','అభి'])[i]),'Use your real name%');end loop;
- for i in 1..9 loop perform game.real_name((array['Modi Kumar','Dickson Raj','D''Souza Maria','K. Sai Teja','Abdul-Rahman','Ng Wei','Sai Krishna Reddy Yellareddygari','Shitij Verma','Assam Khan'])[i]);end loop;
+ for i in 1..10 loop perform pg_temp.fails(format('select public.game_join(%L,''{}'')',(array['0wner','Rahul99','xX_King_Xx','Test','Player','Batman','Naruto','Qwerty','F.u.c.k','Mr Fuck'])[i]),'Use your real name%');end loop;
+ for i in 1..14 loop perform pg_temp.want(not game.doubtful(game.real_name((array['Sree Eswar','Kumar Andi','Achutya Reddy','Om','D’Souza','Modi Kumar','Dickson Raj','D''Souza Maria','K. Sai Teja','Abdul-Rahman','Ng Wei','Sai Krishna Reddy Yellareddygari','Shitij Verma','Assam Khan'])[i])),'an ordinary name goes straight in');end loop;
+ perform pg_temp.want(game.doubtful('Bcdfg') and game.doubtful('Aaaa') and game.doubtful('Stephen King'),'an odd name waits for an admin');
  insert into auth.identities(user_id,provider,identity_data) values(auth.uid(),'google','{"full_name":"  Checker   A "}');
  perform pg_temp.want(public.game_me()->>'suggested'='Checker A','the Google name is offered before joining');
  for i in 2..5 loop perform pg_temp.act(i);perform public.game_join('Checker '||chr(63+i),'{}');end loop;
@@ -241,7 +242,7 @@ begin
  perform pg_temp.fails($q$select public.game_admin_erase('00000000-0000-4000-8000-000000000005','Wrong')$q$,'Type the name%');
  perform public.game_admin_erase('00000000-0000-4000-8000-000000000005','Checker Dee');
  perform pg_temp.want(not exists(select 1 from auth.users where id='00000000-0000-4000-8000-000000000005') and not exists(select 1 from game.players where name='Checker Dee')
- and not exists(select 1 from game.admin_log where target='Checker Dee'),'the owner can erase a player for good');
+ and not exists(select 1 from game.admin_log where target||reason ~ 'Checker D'),'the owner can erase a player for good');
  perform pg_temp.act(5);
  perform pg_temp.fails('select public.game_me()','Sign in first');
 end $test$;

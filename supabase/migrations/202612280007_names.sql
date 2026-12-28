@@ -1,25 +1,39 @@
 -- Real names that stay the same after joining, and a leaderboard that also lists everyone who is away.
 -- What the player's Google account calls them. Players can edit their own auth metadata, so read the identity instead.
 create function game.google_name(who uuid) returns text language sql stable set search_path='' as $$
- select left(regexp_replace(btrim(coalesce(i.identity_data->>'full_name',i.identity_data->>'name')),'\s+',' ','g'),40)
+ select left(regexp_replace(btrim(coalesce(i.identity_data->>'full_name',i.identity_data->>'name')),'\s+',' ','g'),60)
  from auth.identities i where i.user_id=who and i.provider='google' limit 1 $$;
--- Returns the tidied name, or says what is wrong with it. An admin's correction skips the guess about made-up names.
-create function game.real_name(name text,by_admin boolean default false) returns text language plpgsql immutable set search_path='' as $$
-declare label text:=regexp_replace(btrim(real_name.name),'\s+',' ','g'); letters text:=lower(regexp_replace(label,'[^A-Za-z]','','g'));
- words text[]:=regexp_split_to_array(lower(label),'[^a-z]+');
+-- Returns the tidied name, or says what is wrong with it. Words are checked one at a time, so "Sree Eswar" and "Brandi" pass.
+create function game.real_name(name text) returns text language plpgsql immutable set search_path='' as $$
+declare label text:=regexp_replace(btrim(translate(real_name.name,'’‘`‐‑–','''''''---')),'\s+',' ','g'); words text[]:=regexp_split_to_array(lower(label),'[^a-z]+'); key text:=game.name_key(label);
+ all_one text:=regexp_replace(lower(label),'[^a-z]','','g');
 begin
- if (label ~ '^[A-Za-z][A-Za-z .''-]{2,39}$' and length(letters)>=3) is not true then
- raise exception 'Use your real name in English letters, 3 to 40 long, without numbers';end if;
- -- name_key turns i into l, so these are spelled that way.
- if game.name_key(label) ~ '(admln|moderator|offlclal)' or words && array['owner','staff','system','mod','cmrtc'] then raise exception 'That name is reserved';end if;
- if letters ~ '(fuck|bitch|nigg|chuti?ya|madarcho|bhenchod|behenchod|bhosdi|randi$|lavda|lauda$|dengey|modda)'
- or words && array['sex','sexy','porn','dick','cock','penis','boobs','ass','shit','slut','whore','rape','hitler','pussy','gandu','lanja','puku','kutta','kamina','harami'] then
- raise exception 'Use your real name';end if;
- if not by_admin and (letters !~ '[aeiouy]' or letters ~ '(.)\1\1' or letters ~ '(asdf|qwer|zxcv|hjkl|abcd)'
- or words && array['test','testing','tester','user','username','player','guest','anonymous','anon','unknown','nobody','noname','name','myname','fake','xyz','abc','hacker','gamer','noob','bot','killer','batman','superman','spiderman','ironman','joker','someone','student','hello','null','undefined']) then
- raise exception 'Use your real name';end if;
+ if (label ~ '^[A-Za-z]+([ .''-]{1,2}[A-Za-z]+)*[.]?$' and length(all_one)>=2 and length(label)<=60) is not true then
+ raise exception 'Use your real name in English letters, without numbers';end if;
+ -- Spelled out with gaps, like "F.u.c.k", counts as one word. name_key turns i into l, so those are spelled that way.
+ if not exists(select 1 from unnest(words) w where length(w)>2) then words:=words||all_one;end if;
+ if key ~ '^(the)?(admln|admlnlstrator|moderator|offlclal|cmrtc)$' or exists(select 1 from unnest(words) w where game.name_key(w) in('admln','admlnlstrator','moderator','offlclal'))
+ or words && array['owner','staff','system','mod','cmrtc','principal','director','dean'] then raise exception 'That name is reserved';end if;
+ if exists(select 1 from unnest(words) w where w ~ '(fuck|asshole|dickhead|shithead|cunt|pornstar|madar?chod|behen?chod|bhenchod)' or w ~ '^(chuti?ya|bhosdi|gaa?ndu?$|sexy|sexiest|bitch(es|y)?$|motherf)')
+ or words && array['sex','porn','cock','penis','boobs','ass','shit','slut','whore','rape','hitler','pussy','bastard','randi','lavda','lauda','lawda','modda','dengey','lanja','puku','kutta','kamina','harami','bsdk',
+ 'test','testing','tester','user','username','player','anonymous','anon','unknown','nobody','noname','name','myname','fake','xyz','abc','abcd','asdf','qwerty','qwe','hacker','gamer','progamer','noob','bot','batman','superman','spiderman','spider','ironman','naruto',
+ 'someone','student','hello','null','undefined','lol','lmao','idiot','stupid','loser','blah','boss'] then raise exception 'Use your real name';end if;
  return label;
 end $$;
+-- Names that could be real or made up. These players wait for an admin instead of being refused.
+create function game.doubtful(name text) returns boolean language sql immutable set search_path='' as $$
+ select exists(select 1 from regexp_split_to_table(lower(doubtful.name),'[^a-z]+') w where w ~ '(.)\1\1' or (length(w)>=4 and w !~ '[aeiouy]') or w ~ '(asdf|qwer|zxcv|hjkl)'
+ or w in('king','queen','god','lund','dick','guest','joker','killer','bat','jkl','asd','rty','chutia')) $$;
+-- Every name a player has had, so erasing them also clears it from the admin history.
+create table game.names(player uuid not null references game.players on delete cascade,name text not null,primary key(player,name));
+create function game.keep_name() returns trigger language plpgsql set search_path='' as $$
+begin insert into game.names values(new.id,new.name) on conflict do nothing;return null;end $$;
+create trigger keep_name after insert or update of name on game.players for each row execute function game.keep_name();
+insert into game.names select p.id,p.name from game.players p;
+-- A fingerprint of the email of anyone erased while banned, so erasing does not let them back in.
+create table game.barred(email text primary key);
+create function game.email_key(who uuid) returns text language sql stable set search_path='' as $$
+ select encode(sha256(convert_to(lower(u.email),'UTF8')),'hex') from auth.users u where u.id=who $$;
 create or replace function game.view(who uuid) returns jsonb language sql stable set search_path='' as $$
  select jsonb_build_object('id',who,'name',p.name,'character',p.character,'level',coalesce(p.level,1),'xp',coalesce(p.xp,0),
  'points',coalesce(p.points,0),'tokens',coalesce(p.tokens,0),'energy',round(coalesce(p.energy,100),1),'tired',coalesce(p.tired,false),
@@ -32,16 +46,19 @@ create or replace function game.view(who uuid) returns jsonb language sql stable
  'serverTime',floor(extract(epoch from clock_timestamp())*1000))
  from (select who) w left join game.players p on p.id=w.who $$;
 create or replace function public.game_join(name text,looks jsonb) returns jsonb language plpgsql security definer set search_path='' as $$
-declare who uuid:=game.caller(); p game.players;
+declare who uuid:=game.caller(); p game.players; label text; doubt boolean;
 begin
  -- Only a known character is ever saved, because every other player's game loads it.
  looks:=jsonb_build_object('model',case when looks->>'model' in('arjun','ananya','dev','meera','kabir','sana','rahul','priya') then looks->>'model' else 'arjun' end);
  if exists(select 1 from game.players q where q.id=who) then
  p:=game.playing();
- if regexp_replace(btrim(game_join.name),'\s+',' ','g') is distinct from p.name then raise exception 'Your name stays the same after you join. An admin can correct it.';end if;
+ if regexp_replace(btrim(game_join.name),'\s+',' ','g') is distinct from p.name and game_join.name is distinct from p.name then raise exception 'Your name stays the same after you join. An admin can correct it.';end if;
  update game.players q set character=game_join.looks where q.id=who;
  else
- insert into game.players(id,name,character,status) select who,game.real_name(game_join.name),game_join.looks,case when approval then 'pending' else 'active' end from game.settings;
+ if exists(select 1 from game.barred b where b.email=game.email_key(who)) then raise exception 'An admin removed you from the game';end if;
+ label:=game.real_name(game_join.name);doubt:=game.doubtful(label);
+ insert into game.players(id,name,character,status,reason) select who,label,game_join.looks,case when approval or doubt then 'pending' else 'active' end,
+ case when doubt then 'An admin is checking your name. This page opens by itself once they let you in.' else '' end from game.settings;
  end if;
  return game.view(who);
 exception when unique_violation then raise exception 'Someone already has that name. Add your surname or initial.';
@@ -75,7 +92,7 @@ begin
  'log',coalesce((select jsonb_agg(to_jsonb(q)) from (select l.at,l.action,l.target,l.reason,coalesce(p.name,'Owner') as by from game.admin_log l left join game.players p on p.id=l.admin order by l.id desc limit 50) q),'[]'));
 end $$;
 create function public.game_admin_rename(player uuid,name text) returns void language plpgsql security definer set search_path='' as $$
-declare who uuid:=game.admin(); old text; label text:=game.real_name(game_admin_rename.name,true);
+declare who uuid:=game.admin(); old text; label text:=game.real_name(game_admin_rename.name);
 begin
  select p.name into old from game.players p where p.id=game_admin_rename.player for update;
  if old is null then raise exception 'Player not found';end if;
@@ -85,17 +102,23 @@ exception when unique_violation then raise exception 'Someone already has that n
 end $$;
 -- For a player who asks for their data to be removed. It deletes the account and everything saved under it.
 create function public.game_admin_erase(player uuid,name text) returns void language plpgsql security definer set search_path='' as $$
-declare who uuid:=game.admin(true); old text;
+declare who uuid:=game.admin(true); old text; standing text; was text;
 begin
- select p.name into old from game.players p where p.id=game_admin_erase.player for update;
+ select p.name,p.status into old,standing from game.players p where p.id=game_admin_erase.player for update;
  if old is null then raise exception 'Player not found';end if;
  if game_admin_erase.name is distinct from old then raise exception 'Type the name exactly to erase this player';end if;
  if exists(select 1 from game.admins a where a.id=game_admin_erase.player) then raise exception 'Remove their admin role first';end if;
+ if standing='banned' then insert into game.barred values(game.email_key(game_admin_erase.player)) on conflict do nothing;end if;
+ for was in select '(^|[^A-Za-z])'||replace(n.name,'.','\.')||'($|[^A-Za-z])' from game.names n where n.player=game_admin_erase.player loop
+ update game.admin_log l set target=regexp_replace(l.target,was,'\1a former player\2','g'),reason=regexp_replace(l.reason,was,'\1a former player\2','g') where l.target ~ was or l.reason ~ was;
+ delete from game.post_log l where l.target ~ was or l.reason ~ was;
+ end loop;
  delete from auth.users u where u.id=game_admin_erase.player;
- update game.admin_log l set target='a former player',reason='' where l.target=old;
  insert into game.admin_log(admin,action,target) values(who,'erase','a former player');
 end $$;
 
+alter table game.names enable row level security;
+alter table game.barred enable row level security;
 do $$ declare f regprocedure;begin
  for f in select p.oid::regprocedure from pg_proc p where p.pronamespace in('game'::regnamespace,'public'::regnamespace)
  and (p.pronamespace='game'::regnamespace or p.proname ~ '^game_') loop
