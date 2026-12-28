@@ -20,6 +20,7 @@ export default function Privacy() {
         </ul>
         <p style={{ margin: '0 0 14px' }}>
           Where you walk and what you say in the live campus is passed to the players who are online. We do not save it.
+          If you turn your mic on, Cloudflare carries your voice to the players who can hear you, and we never record it.
         </p>
         <h2>Who can see it</h2>
         <ul style={{ margin: '0 0 14px', paddingLeft: 20, listStyle: 'disc' }}>

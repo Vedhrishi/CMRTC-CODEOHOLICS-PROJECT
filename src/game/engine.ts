@@ -5,6 +5,7 @@ import type { Activity, Art, Character, Chore, Food } from './client'
 import { Flora, wind } from './flora'
 import { Colliders } from './kit'
 import type { Greet, Live, LiveEvent, LiveState, Peer } from './live'
+import { Voice, type VoiceMessage } from './voice'
 import { canvasTexture, shrink, sign, makeMaterials, type Materials } from './materials'
 import { People, Person, type Anim } from './people'
 import { DELAY, Track } from './track'
@@ -37,7 +38,7 @@ export const moves: { id: Anim; name: string; ms: number }[] = [
   { id: 'wave', name: 'Wave', ms: 2700 }, { id: 'clap', name: 'Clap', ms: 5000 }, { id: 'cheer', name: 'Cheer', ms: 4800 },
   { id: 'dance', name: 'Dance', ms: 15500 }, { id: 'laugh', name: 'Laugh', ms: 5600 }, { id: 'stretch', name: 'Stretch', ms: 6300 },
 ]
-export type Panel = 'menu' | 'lift' | 'person' | 'club' | 'moves' | 'food' | 'jobs' | 'board' | 'help' | 'news' | 'people' | 'chat' | 'water' | null
+export type Panel = 'voice' | 'menu' | 'lift' | 'person' | 'club' | 'moves' | 'food' | 'jobs' | 'board' | 'help' | 'news' | 'people' | 'chat' | 'water' | null
 export type Notice = { title: string; by: string; when?: string }
 export type Ui = {
   phase: Phase; progress: number; me: Player | null; place: string; clock: string; night: boolean
@@ -49,7 +50,7 @@ export type Ui = {
 export type Options = {
   signOut?: () => Promise<void>
   base: string; backend: Backend; practice: boolean; news?: () => Promise<News>
-  live?: (o: { me: { id: string; name: string; character: Character }; onPeers(p: Peer[]): void; onEvent(e: LiveEvent & { from?: string }): void }) => Live
+  live?: (o: { me: { id: string; name: string; character: Character }; onPeers(p: Peer[]): void; onEvent(e: LiveEvent & { from?: string }): void; onVoice?(m: VoiceMessage | null): void }) => Live
 }
 type Act = { x: number; z: number; r: number; text: string; hold?: number; run: () => void; blocked?: boolean }
 type Beat = { activity: Activity; title: string; verb: string; help: string; tempo: number; anim: Anim; at: THREE.Vector3; yaw: number; count: number; value: number; dir: number; pulse: number; pace: number; partner?: string }
@@ -129,6 +130,8 @@ export class Game {
   private job?: { id: ChoreId; spots: ReturnType<typeof roundOf>; done: Set<number>; busy: boolean }
   private jobMarks = new THREE.Group()
   private live?: Live
+  /** Mics and voices, once the live campus is joined. */
+  voice?: Voice
   private lastSend = 0
   private lastBall = 0
   private heldRemote = 0
@@ -314,7 +317,7 @@ export class Game {
     if (!this.opt.news) return
     try {
       const n = await this.opt.news(), when = (t: number) => new Date(t).toLocaleString('en-IN', { weekday: 'short', hour: 'numeric', minute: '2-digit' })
-      this.blocked = new Set(n.blocked)
+      this.blocked = new Set(n.blocked); this.voice?.block(n.blocked)
       this.notices(n.board.map((b) => ({ title: b.title, by: b.by, when: b.kind === 'event' ? when(b.starts) : undefined })))
       this.venues = n.live.filter((l) => l.setting !== 'college' && Number.isFinite(l.x) && Number.isFinite(l.z)).map((l) => ({ x: l.x!, z: l.z!, title: l.title, place: places.find((p) => p.id === l.place)?.name ?? 'the gate' }))
       // Said once for each new request, and not for those that were waiting before the player came in
@@ -457,7 +460,9 @@ export class Game {
   }
   private connect(me: Player) {
     if (this.live || !this.opt.live) return
-    this.live = this.opt.live({ me: { id: me.id, name: me.name ?? 'Player', character: { model: this.ui.model } as Character }, onPeers: (p) => this.meet(p), onEvent: (e) => this.hear(e) })
+    this.voice = new Voice((m) => this.live?.voice(m), (text, ms) => this.say(text, ms))
+    this.voice.block(this.blocked); this.voice.silence(!this.ui.sound)
+    this.live = this.opt.live({ me: { id: me.id, name: me.name ?? 'Player', character: { model: this.ui.model } as Character }, onPeers: (p) => this.meet(p), onEvent: (e) => this.hear(e), onVoice: (m) => this.voice?.receive(m) })
   }
   private pump() {
     const game = this
@@ -474,7 +479,7 @@ export class Game {
     const old = this.ui.me
     if (old && me.level > old.level) { const opened = places.filter((p) => p.level > old.level && p.level <= me.level).map((p) => p.name.toLowerCase()); this.say(`Level ${me.level}${opened.length ? `. The ${opened.join(' and ')} ${opened.length > 1 ? 'are' : 'is'} open to you` : ''}`, 6000) }
     const out = me.status === 'kicked' || me.status === 'banned' || me.status === 'pending'
-    if (out && this.live) { this.live.leave(); this.live = undefined; this.meet([]) }
+    if (out && this.live) { this.voice?.stop(); this.voice = undefined; this.live.leave(); this.live = undefined; this.meet([]) }
     if (out) { document.exitPointerLock?.(); this.water?.dispose(); this.water = undefined }
     const back = !out && this.ui.phase === 'removed'
     this.set({ me, ...(out ? { phase: 'removed' as Phase, panel: null } : {}) })
@@ -529,6 +534,9 @@ export class Game {
       else { this.hoop.ball.set(e); this.heldRemote = 0; this.mineBall = false }
     }
   }
+  nameOf(id: string) { return String(this.peers.get(id)?.peer.name ?? 'Player').slice(0, 24) }
+  /** Everyone else on campus and how far away they are. */
+  around() { return [...this.peers.values()].map((o) => ({ id: o.peer.id, name: this.nameOf(o.peer.id), metres: Math.hypot(o.peer.x - this.pos.x, o.peer.z - this.pos.z) })) }
   private mineBall = false
   chat(text: string) { const t = text.trim().slice(0, 120); if (!t) return; this.live?.event({ type: 'chat', text: t }); this.set({ chat: [...this.ui.chat, { from: 'You', text: t }].slice(-5) }) }
   private pass(m?: BallMsg) { if (m) { this.lastBall = performance.now(); this.live?.event({ type: 'ball', ...m }) } }
@@ -582,22 +590,25 @@ export class Game {
     on(el, 'contextmenu', (e: Event) => e.preventDefault())
   }
   private press(k: string) {
-    if (this.water?.on) { if (k === 'Space') this.water.jump(); else if (k === 'KeyM') this.set({ sound: this.sound.toggle() }); return }
+    if (this.water?.on) { if (k === 'Space') this.water.jump(); else if (k === 'KeyV') this.voice?.toggle(); else if (k === 'KeyM') { this.set({ sound: this.sound.toggle() }); this.voice?.silence(!this.ui.sound) } return }
     if (this.water?.ui.invite && !this.ui.panel && (k === 'KeyY' || k === 'KeyX')) return this.water.answer(k === 'KeyY')
     if (k === 'Tab') return this.open(this.ui.panel === 'board' ? null : 'board')
     if (k === 'KeyJ') return this.open(this.ui.panel === 'jobs' ? null : 'jobs')
     if (k === 'KeyN') return this.open(this.ui.panel === 'news' ? null : 'news')
     if (k === 'KeyP') return this.showPeople()
     if (k === 'KeyT' || k === 'Enter') return this.open('chat')
+    if (k === 'KeyK' && this.voice?.ui.ready) return this.open(this.ui.panel === 'voice' ? null : 'voice')
     if (k === 'KeyH') return this.open(this.ui.panel === 'help' ? null : 'help')
     if (k === 'Escape') { if (this.ui.paint) this.endPaint(); else if (this.ui.panel) this.open(null); return }
     if (this.ui.panel) return
     if (k === 'KeyE') this.tapped = true
-    if (k === 'KeyM') { this.set({ sound: this.sound.toggle() }); return this.say(this.ui.sound ? 'Sound on' : 'Sound off', 1500) }
+    if (k === 'KeyM') { this.set({ sound: this.sound.toggle() }); this.voice?.silence(!this.ui.sound); return this.say(this.ui.sound ? 'Sound on' : 'Sound off', 1500) }
     if (k === 'KeyQ') return this.leave()
     if (k === 'KeyR' && this.activity === 'cricket') { this.bat.role = this.bat.role === 'bat' ? 'bowl' : 'bat'; this.stand(); return }
     if (k === 'KeyF') return this.meetUp()
     if (k === 'KeyG') return this.act('wave')
+    if (k === 'KeyV') return this.voice?.toggle()
+    if (k === 'KeyY') return this.voice?.answer(true)
     if (k === 'KeyB' && !this.activity) return this.open(this.ui.panel === 'moves' ? null : 'moves')
     if (/^Digit[1-6]$/.test(k)) return this.act(moves[Number(k[5]) - 1].id)
     if (k === 'Space') {
@@ -1024,11 +1035,21 @@ export class Game {
       // One wall every 15 seconds, in turn, in case the news of a drawing got lost
       if (now > this.wallAt) { this.wallAt = now + 15000; const next = paintWalls.map((w) => w.id).sort((a, b) => (this.walled.get(a) ?? 0) - (this.walled.get(b) ?? 0))[0]; void this.fetchWall(next) }
     }
-    if (now > this.uiDue) { this.uiDue = now + 90; this.hud(at.id, at.name, now) }
+    if (now > this.uiDue) { this.uiDue = now + 90; this.hud(at.id, at.name, now); this.speakers() }
     if (!draw) return
     if (this.resized) this.size()
     this.crowd()
     this.renderer.render(this.scene, this.camera)
+  }
+  /** Tells voice how far everyone is, and turns the name of whoever speaks green. */
+  private speakers() {
+    if (!this.voice?.ui.ready) return
+    const far = new Map<string, number>()
+    for (const [id, o] of this.peers) {
+      if (o.pos) far.set(id, o.pos.distanceTo(this.pos))
+      if (o.tag) o.tag.material.color.setHex(this.voice.ui.talking.includes(id) ? 0x7dff95 : 0xffffff)
+    }
+    this.voice.place(far)
   }
   private frustum = new THREE.Frustum()
   private whole = new THREE.Matrix4()
@@ -1398,6 +1419,7 @@ export class Game {
     this.dead = true
     cancelAnimationFrame(this.raf)
     this.stop.forEach((f) => f())
+    this.voice?.stop()
     this.live?.leave()
     this.water?.dispose()
     this.sound.stop()
