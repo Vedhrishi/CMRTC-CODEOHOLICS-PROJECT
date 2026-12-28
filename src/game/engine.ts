@@ -533,8 +533,14 @@ export class Game {
     this.emote = { anim: id, until: performance.now() + ms }
     this.meeting = { who, npc, until: performance.now() + ms, at: new THREE.Vector3(p.x + ((this.pos.x - p.x) / d) * gap, this.pos.y, p.z + ((this.pos.z - p.z) / d) * gap), near: gap }
   }
+  /** Forgets an offer once it runs out, either person walks off or the player starts something else. */
+  private stale() {
+    const o = this.offer, who = o && this.peers.get(o.from)
+    if (o && (!who?.person || performance.now() > o.until || who.pos.distanceTo(this.pos) > 4 || this.activity || this.beat || this.seated || this.ride)) this.offer = undefined
+  }
   /** F: says yes to an offer, or opens the list for the person beside the player. */
   private meetUp() {
+    this.stale()
     const o = this.offer, who = o && this.peers.get(o.from)
     if (o && who?.person && performance.now() < o.until) {
       this.offer = undefined
@@ -560,8 +566,7 @@ export class Game {
     if (!this.activity && !this.beat && !this.seated && !this.ride)
       for (const o of this.peers.values()) if (o.person && !this.blocked.has(o.peer.id)) { const r = o.pos.distanceTo(this.pos); if (r < d + 0.4) { d = r; best = { id: o.peer.id, name: String(o.peer.name).slice(0, 24), person: o.person } } }
     if (!this.ui.panel) this.beside = best
-    const o = this.offer
-    if (o && performance.now() > o.until) this.offer = undefined
+    this.stale()
     const from = this.offer && this.peers.get(this.offer.from)?.peer.name
     return from ? `${String(from).slice(0, 24)} ${greets.find((g) => g.id === this.offer!.act)!.ask}` : best ? `Greet ${best.name}` : ''
   }
@@ -1147,7 +1152,10 @@ export class Game {
     const back = f.clone().negate(), clear = Math.max(0.5, this.hit.ray(pivot, back, dist + 0.25) - 0.25)
     // Pillars and posts beside the line of sight draw the camera in gently, walls behind it at once
     const near = Math.min(...[-0.42, 0.42].map((s) => Math.max(0.9, this.hit.ray(pivot, back.clone().multiplyScalar(dist).addScaledVector(r, s).normalize(), dist) - 0.2)))
-    this.cam = Math.min(clear, this.cam + (Math.min(dist, clear, near) - this.cam) * Math.min(1, dt * 5))
+    // The same for anything between the camera and the player, who stands to one side of the view
+    const body = new THREE.Vector3(this.pos.x, this.pos.y + up - 0.25, this.pos.z), sight = pivot.clone().addScaledVector(back, dist).sub(body), far = sight.length(), seen = this.hit.ray(body, sight.normalize(), far)
+    const open = seen < far ? Math.max(0.9, seen - 0.2) : dist
+    this.cam = Math.min(clear, this.cam + (Math.min(dist, clear, near, open) - this.cam) * Math.min(1, dt * 5))
     c.position.copy(pivot).addScaledVector(back, this.cam)
     // A sprint widens the view slightly, and each stride nudges it
     const fast = clamp((Math.hypot(this.vel.x, this.vel.z) - 3.4) / 2.6, 0, 1); this.wide += (fast - this.wide) * Math.min(1, dt * 4)
