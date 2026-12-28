@@ -8,7 +8,7 @@ import type { Greet, Live, LiveEvent, LiveState, Peer } from './live'
 import { canvasTexture, shrink, sign, makeMaterials, type Materials } from './materials'
 import { People, Person, type Anim } from './people'
 import { DELAY, Track } from './track'
-import { benchSeats, chores, edge, floorAt, foods, frontD, frontK, gym, heightAt, inside, noticeBoards, library, paintWalls, people, pitch, placeAt, places, wings, PLINTH, court, gallery, liftAt, goal, STOREY, type ChoreId, type PlaceId } from './plan'
+import { benchSeats, chores, edge, floorAt, foods, frontD, frontK, gym, heightAt, inside, noticeBoards, library, paintWalls, people, pitch, placeAt, places, wings, PLINTH, court, gallery, liftAt, goal, STOREY, roundOf, type ChoreId, type PlaceId } from './plan'
 import type { Backend, Player } from './practice'
 import type { News } from './social'
 import { Sound } from './sound'
@@ -25,6 +25,10 @@ export const greets: { id: Greet; name: string; ms: number; ask: string }[] = [
 ]
 /** Movements other players see as they are. */
 const SHOWN = new Set<Anim>(['lift', 'sit', 'wave', 'talk', 'clap', 'cheer', 'dance', 'laugh', 'stretch', 'shake', 'five', 'bump'])
+/** How far apart two people stand, in metres. */
+const GAP: Record<Greet, number> = { shake: 0.8, five: 0.92, bump: 0.96, dance: 1.3 }
+/** Chores done by bending down to the floor. */
+const STOOP = new Set<ChoreId>(['pick-litter', 'collect-balls'])
 const PAIRED = new Set<Anim>(['shake', 'five', 'bump'])
 const HELLOS = ['Hi! Good to see you.', 'Hey, coming to the ground later?', 'Hello! Seen the club stalls yet?', 'Hi there. Nice day for cricket.', 'Hey! The canteen has fresh samosas.']
 /** Gestures, in the order of keys 1 to 6. */
@@ -48,7 +52,7 @@ export type Options = {
 }
 type Act = { x: number; z: number; r: number; text: string; hold?: number; run: () => void; blocked?: boolean }
 type Beat = { activity: Activity; title: string; verb: string; help: string; tempo: number; anim: Anim; at: THREE.Vector3; yaw: number; count: number; value: number; dir: number; pulse: number; pace: number; partner?: string }
-type Other = { person: Person; peer: Peer; track: Track; pos: THREE.Vector3; yaw: number; bar?: THREE.Object3D; tag: THREE.Sprite; phase: number }
+type Other = { person: Person; peer: Peer; track: Track; pos: THREE.Vector3; yaw: number; bar?: THREE.Object3D; tag: THREE.Sprite; phase: number; met?: number }
 
 const known = new Set<string>(people.map((p) => p.id))
 export const modelOf = (c: { model?: unknown } | null | undefined) => (typeof c?.model === 'string' && known.has(c.model) ? c.model : 'arjun')
@@ -106,7 +110,8 @@ export class Game {
   private activity: Activity | null = null
   /** Someone standing close enough to greet. */
   beside?: { id: string; name: string; person: Person; npc?: Npc }
-  private meeting?: { who: Person; npc?: Npc; until: number; at: THREE.Vector3; near: number }
+  /** Who the player is facing. With act, both people play their part from this one clock, so hands meet in time on every screen. */
+  private meeting?: { who: Person; npc?: Npc; other?: Other; act?: Greet; at: THREE.Vector3; to: THREE.Vector3; start: number; side: number }
   private offer?: { from: string; act: Greet; until: number }
   private asked?: { to: string; act: Greet; until: number }
   private ride?: { t: number; from: number; to: number; block: string; moved: boolean }
@@ -120,7 +125,7 @@ export class Game {
   private lastPlace = ''
   private offset = 0
   private holding = 0
-  private job?: { id: ChoreId; done: Set<number>; busy: boolean }
+  private job?: { id: ChoreId; spots: ReturnType<typeof roundOf>; done: Set<number>; busy: boolean }
   private jobMarks = new THREE.Group()
   private live?: Live
   private lastSend = 0
@@ -430,7 +435,17 @@ export class Game {
     this.connect(me)
     void this.pulse()
     // Only players can load these, so not before this point
-    for (const w of paintWalls) void this.opt.backend.graffiti(w.id as never).then((d) => this.walls.show(w.id, d)).catch(() => {})
+    this.wallAt = performance.now() + 15000
+    for (const w of paintWalls) void this.fetchWall(w.id)
+  }
+  /** When each wall was last loaded. A wall that failed to load is not here, so it is tried again. */
+  private walled = new Map<string, number>()
+  private wallAt = 0
+  /** Loads a wall's drawings, or only the new ones after the first time. */
+  private async fetchWall(id: string) {
+    const known = this.walled.has(id), since = known ? Math.max(0, ...this.walls.drawings.filter((d) => d.wall === id).map((d) => d.painted)) : 0
+    this.walled.delete(id)
+    try { this.walls.show(id, await this.opt.backend.graffiti(id as never, since), known); this.walled.set(id, performance.now()) } catch {}
   }
   private connect(me: Player) {
     if (this.live || !this.opt.live) return
@@ -573,7 +588,7 @@ export class Game {
     this.open(null)
     if (!b) return this.say('Nobody is close enough')
     if (!g) {
-      this.act(id); this.meeting = this.emote ? { who: b.person, npc: b.npc, until: this.emote.until, at: this.pos.clone(), near: 9 } : undefined
+      this.act(id); this.meeting = this.emote ? { who: b.person, npc: b.npc, at: this.pos.clone(), to: b.person.root.position.clone(), start: 0, side: 0 } : undefined
       if (b.npc) this.answer(b.npc, id, 3200)
       return
     }
@@ -583,18 +598,23 @@ export class Game {
       return this.say(`Waiting for ${b.name} to accept`)
     }
     if (b.npc.anim === 'sit' || b.npc.anim === 'lift') { this.act('wave'); return this.say(`${b.name}: Let me stay here, but hello!`) }
-    this.answer(b.npc, g.id, g.ms); this.together(b.person, g.id, b.npc)
+    this.answer(b.npc, g.id, g.ms); this.together(b.person, g.id, true, b.npc)
   }
   private answer(n: Npc, id: Anim, ms: number) {
     this.say(`${n.name}: ${HELLOS[Math.floor(Math.random() * HELLOS.length)]}`)
     n.turn = Math.atan2(this.pos.x - n.p.root.position.x, this.pos.z - n.p.root.position.z)
     if (n.anim !== 'sit' && n.anim !== 'lift') n.act = { anim: id === 'talk' ? 'talk' : id, until: performance.now() + ms }
   }
-  /** Steps up to someone and does something with them. */
-  private together(who: Person, id: Greet, npc?: Npc) {
-    const ms = greets.find((q) => q.id === id)!.ms, p = who.root.position, d = Math.max(0.1, Math.hypot(this.pos.x - p.x, this.pos.z - p.z)), gap = id === 'dance' ? 1.25 : id === 'shake' ? 0.76 : 0.92
-    this.emote = { anim: id, until: performance.now() + ms }
-    this.meeting = { who, npc, until: performance.now() + ms, at: new THREE.Vector3(p.x + ((this.pos.x - p.x) / d) * gap, this.pos.y, p.z + ((this.pos.z - p.z) / d) * gap), near: gap }
+  /** Starts something for two. One steps up to the other, both turn to face, and then it begins. */
+  private together(who: Person, id: Greet, step: boolean, npc?: Npc, other?: Other) {
+    const p = who.root.position, dx = p.x - this.pos.x, dz = p.z - this.pos.z, d = Math.max(0.1, Math.hypot(dx, dz)), gap = GAP[id], now = performance.now()
+    const start = now + 450 + clamp((Math.abs(d - gap) / 1.7) * 1000, 0, 1500), go = 1 - gap / d
+    this.emote = { anim: id, until: start + greets.find((q) => q.id === id)!.ms }
+    if (npc?.act) npc.act = { anim: id, until: this.emote.until }
+    const at = this.pos.clone(), to = p.clone()
+    if (step) { at.x += dx * go; at.z += dz * go } else { to.x -= dx * go; to.z -= dz * go }
+    // The camera swings round to the side it is nearer to, so the hands can be seen
+    this.meeting = { who, npc, other, act: id, at, to, start, side: turn(Math.atan2(dx, dz), this.look.yaw) < 0 ? -1.05 : 1.05 }
   }
   /** Forgets an offer once it runs out, either person walks off or the player starts something else. */
   private stale() {
@@ -608,7 +628,7 @@ export class Game {
     if (o && who?.person && performance.now() < o.until) {
       this.offer = undefined
       this.live?.event({ type: 'greet', to: o.from, act: o.act, ok: true })
-      return this.together(who.person, o.act)
+      return this.together(who.person, o.act, true, undefined, who)
     }
     if (this.beside) this.open('person')
   }
@@ -618,8 +638,7 @@ export class Game {
     if (this.activity || this.beat || this.seated || this.ride) return
     if (!e.ok) { this.offer = { from: e.from!, act: g.id, until: performance.now() + 8000 }; return }
     if (this.asked?.to !== e.from || this.asked!.act !== e.act || performance.now() > this.asked!.until) return
-    this.asked = undefined; this.emote = { anim: g.id, until: performance.now() + g.ms }
-    this.meeting = { who: who.person, until: performance.now() + g.ms, at: this.pos.clone(), near: 9 }
+    this.asked = undefined; this.together(who.person, g.id, false, undefined, who)
   }
   /** The closest person within reach, whether a player or someone who belongs to the campus. */
   private look4() {
@@ -636,8 +655,8 @@ export class Game {
   /** Hands meet for everyone in view who is shaking hands or giving a high five. */
   private hands() {
     const all: Person[] = [...(this.hero ? [this.hero] : []), ...[...this.peers.values()].flatMap((o) => (o.person ? [o.person] : [])), ...this.npcs.map((n) => n.p)].filter((p) => PAIRED.has(p.anim))
-    for (const p of all) { let mate: Person | undefined, d = 1.7; for (const q of all) { const r = q === p ? 9 : q.root.position.distanceTo(p.root.position); if (q.anim === p.anim && r < d) { d = r; mate = q } } p.greet(mate) }
-    for (const p of this.greeting) if (!PAIRED.has(p.anim)) p.hands.R = undefined
+    for (const p of all) { let mate: Person | undefined, d = 1.7; for (const q of all) { const r = q === p ? 9 : q.root.position.distanceTo(p.root.position); if (q.anim === p.anim && r < d) { d = r; mate = q } } if (mate && Math.abs(mate.clock - p.clock) < 1) mate.clock = p.clock = Math.min(mate.clock, p.clock); p.greet(mate) }
+    for (const p of this.greeting) if (!PAIRED.has(p.anim)) p.part()
     this.greeting = all
   }
   private greeting: Person[] = []
@@ -734,8 +753,8 @@ export class Game {
     for (const [x, z, r] of noticeBoards) a.push({ x: x + Math.sin(r) * 1.2, z, r: 2.2, text: 'Read the notice board', run: () => this.open('news') })
     if (this.job) {
       const c = chores.find((q) => q.id === this.job!.id)!
-      if (this.job.done.size === c.spots.length && !this.job.busy) a.push({ x: this.pos.x, z: this.pos.z, r: 1, text: 'Hand in the finished chore', run: () => void this.finishJob() })
-      c.spots.forEach(([x, z], k) => { if (!this.job!.done.has(k)) a.push({ x, z, r: 2, text: c.verb, hold: this.job!.id === 'pick-litter' ? 1.6 : 4.2, run: () => this.didSpot(k) }) })
+      if (this.job.done.size === this.job.spots.length && !this.job.busy) a.push({ x: this.pos.x, z: this.pos.z, r: 1, text: 'Hand in the finished chore', run: () => void this.finishJob() })
+      this.job.spots.forEach(([x, z], k) => { if (!this.job!.done.has(k)) a.push({ x, z, r: 2, text: c.verb, hold: STOOP.has(c.id) ? 1.6 : 4.2, run: () => this.didSpot(k) }) })
     }
     return a
   }
@@ -784,8 +803,9 @@ export class Game {
   }
   async takeJob(id: Chore) {
     const c = chores.find((q) => q.id === id)!
-    if (id === 'arrange-books' && (this.ui.me?.level ?? 1) < 3) return this.say('The library opens at level 3')
-    this.job = { id: c.id, done: new Set(), busy: false }
+    const shut = places.find((p) => p.level > (this.ui.me?.level ?? 1) && c.where.toLowerCase().startsWith(p.name.toLowerCase()))
+    if (shut) return this.say(`The ${shut.name.toLowerCase()} opens at level ${shut.level}`)
+    this.job = { id: c.id, spots: roundOf(c), done: new Set(), busy: false }
     this.mark()
     this.open(null)
     this.say(`${c.name}: follow the yellow markers on the map`, 5000)
@@ -793,15 +813,18 @@ export class Game {
   private mark() {
     this.jobMarks.clear()
     if (!this.job) return
-    const c = chores.find((q) => q.id === this.job!.id)!
-    c.spots.forEach(([x, z], k) => {
+    this.job.spots.forEach(([x, z], k) => {
       if (this.job!.done.has(k)) return
       const g = new THREE.Group(), y = floorAt(x, z), id = this.job!.id
       const add = (geo: THREE.BufferGeometry, color: number, px: number, py: number, pz: number, r = 0) => { const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, roughness: 0.8 })); m.position.set(px, py, pz); m.rotation.set(r, k * 2 + px * 9, r * 1.3); m.castShadow = true; g.add(m) }
       if (id === 'pick-litter') { add(new THREE.CylinderGeometry(0.035, 0.028, 0.1, 12), 0xf2f0ea, 0.1, 0.05, 0, 1.4); add(new THREE.IcosahedronGeometry(0.06, 0), 0xdad6c8, -0.15, 0.05, 0.12); add(new THREE.BoxGeometry(0.13, 0.01, 0.09), 0xc0392b, 0.02, 0.015, -0.2); add(new THREE.CylinderGeometry(0.03, 0.03, 0.18, 12), 0x7fb8d0, 0.25, 0.035, 0.16, 1.57) }
       else if (id === 'sweep-corridor') for (let q = 0; q < 22; q++) add(new THREE.CircleGeometry(0.035 + (q % 3) * 0.012, 5), [0x8a6a35, 0xa88a48, 0x6d5a2c][q % 3], Math.sin(q * 2.4) * 0.1 * Math.sqrt(q), 0.03 + (q % 4) * 0.006, Math.cos(q * 2.4) * 0.1 * Math.sqrt(q), -1.5)
       else if (id === 'water-plants') { add(new THREE.CylinderGeometry(0.16, 0.13, 0.3, 18), 0x4f8a5b, 0, 0.35, 0); add(new THREE.CylinderGeometry(0.015, 0.03, 0.3, 8), 0x4f8a5b, 0.22, 0.4, 0, 0.6) }
-      else for (let q = 0; q < 4; q++) add(new THREE.BoxGeometry(0.24, 0.045, 0.17), [0x7b2d26, 0x26466b, 0xd9b44a, 0x2f6b4f][q], 0, 0.03 + q * 0.047, 0)
+      else if (id === 'collect-balls') add(new THREE.SphereGeometry([0.12, 0.036, 0.11][k % 3], 20, 14), [0xc8642a, 0xb03030, 0xf0f0ea][k % 3], 0.1, 0.11, 0)
+      else if (id === 'rack-weights') for (let q = 0; q < 2; q++) { add(new THREE.CylinderGeometry(0.17 - q * 0.04, 0.17 - q * 0.04, 0.045, 24), 0x23262a, 0.05, 0.03 + q * 0.05, 0); add(new THREE.CylinderGeometry(0.035, 0.035, 0.01, 14), 0xb9c0c6, 0.05, 0.057 + q * 0.05, 0) }
+      else if (id === 'pin-notices') { add(new THREE.CylinderGeometry(0.03, 0.03, 0.4, 14), 0xf4f1e6, 0.1, 0.035, 0, 1.57); add(new THREE.CylinderGeometry(0.03, 0.03, 0.36, 14), 0xf1d9a0, -0.05, 0.035, 0.08, 1.57) }
+      else if (id === 'clear-tables') { add(new THREE.CylinderGeometry(0.13, 0.09, 0.02, 24), 0xe8e8e4, 0, 0.02, 0); add(new THREE.CylinderGeometry(0.035, 0.028, 0.09, 14), 0x9a5b34, 0.2, 0.045, 0.05) }
+      else if (id === 'arrange-books') for (let q = 0; q < 4; q++) add(new THREE.BoxGeometry(0.24, 0.045, 0.17), [0x7b2d26, 0x26466b, 0xd9b44a, 0x2f6b4f][q], 0, 0.03 + q * 0.047, 0)
       const ring = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.56, 40), new THREE.MeshBasicMaterial({ color: 0xffc83d, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false })); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.04
       g.add(ring); g.position.set(x, y + (id === 'water-plants' ? 0.1 : 0), z); this.jobMarks.add(g)
     })
@@ -823,7 +846,7 @@ export class Game {
       try { await this.pulse(); await this.sure(() => this.opt.backend.startChore(j.id)) } catch (e) { return this.say((e as Error).message) } finally { j.busy = false }
     }
     j.done.add(k); this.mark()
-    if (j.done.size === chores.find((q) => q.id === j.id)!.spots.length) await this.finishJob()
+    if (j.done.size === j.spots.length) await this.finishJob()
   }
   /** Keeps the chore until the server has paid for it, so a lost connection costs nothing. */
   private async finishJob() {
@@ -962,7 +985,9 @@ export class Game {
       if (now > this.newsAt) void this.readNews()
       if (now - this.lastBeat > 11000 || (at.id !== this.lastPlace && now - this.lastBeat > 1500)) { this.lastPlace = at.id; void this.pulse() }
       this.send(now)
-      for (const [w, due] of this.paintDue) if (now > due) { this.paintDue.delete(w); const since = Math.max(0, ...this.walls.drawings.filter((d) => d.wall === w).map((d) => d.painted)); void this.opt.backend.graffiti(w as never, since).then((d) => this.walls.show(w, d, true)).catch(() => {}) }
+      for (const [w, due] of this.paintDue) if (now > due) { this.paintDue.delete(w); void this.fetchWall(w) }
+      // One wall every 15 seconds, in turn, in case the news of a drawing got lost
+      if (now > this.wallAt) { this.wallAt = now + 15000; const next = paintWalls.map((w) => w.id).sort((a, b) => (this.walled.get(a) ?? 0) - (this.walled.get(b) ?? 0))[0]; void this.fetchWall(next) }
     }
     if (now > this.uiDue) { this.uiDue = now + 90; this.hud(at.id, at.name, now) }
     if (!draw) return
@@ -1012,7 +1037,13 @@ export class Game {
     if (this.vel.lengthSq() < 0.002) this.vel.set(0, 0, 0)
     let rode = 0
     const mate = this.meeting
-    if (mate && mate.near < 9) { const dx = mate.at.x - this.pos.x, dz = mate.at.z - this.pos.z, d = Math.hypot(dx, dz); if (d > 0.04) this.vel.set(dx, 0, dz).multiplyScalar(Math.min(1.5, d * 5) / d) }
+    if (mate?.act) {
+      const dx = mate.at.x - this.pos.x, dz = mate.at.z - this.pos.z, d = Math.hypot(dx, dz), left = Math.max(0.12, (mate.start - performance.now()) / 1000 - 0.25)
+      this.vel.set(dx, 0, dz).multiplyScalar(d > 0.01 ? Math.min(2.2, d / left) / d : 0)
+      if (!this.mouse.down) { const face = Math.atan2(mate.to.x - mate.at.x, mate.to.z - mate.at.z), ease = 1 - Math.exp(-dt * 3.5); this.look.yaw += turn(this.look.yaw, face + mate.side) * ease; this.look.pitch += (-0.12 - this.look.pitch) * ease }
+      // The other player walked off
+      if (mate.other && performance.now() > mate.start + 1200 && (mate.other.peer.anim === 'walk' || mate.other.peer.anim === 'run')) this.emote = null
+    }
     if (this.ride) rode = this.riding(dt)
     else if (this.beat) this.pos.copy(this.beat.at)
     else if (this.seated) this.pos.copy(this.seated.at)
@@ -1035,7 +1066,7 @@ export class Game {
       if (this.activity && this.activity !== 'badminton' && this.activity !== 'cricket') { const f = this.activity === 'football'; if (Math.hypot(this.pos.x - (f ? goal.x : court.x), this.pos.z - (f ? goal.spot : court.z)) > (f ? 28 : 19)) this.leave() }
     }
     if (this.ride) this.vel.set(0, 0, 0)
-    else if (mate) { const p = mate.who.root.position; this.yaw += turn(this.yaw, Math.atan2(p.x - this.pos.x, p.z - this.pos.z)) * Math.min(1, dt * 9) }
+    else if (mate) { const p = mate.act ? mate.to : mate.who.root.position; this.yaw += turn(this.yaw, Math.atan2(p.x - this.pos.x, p.z - this.pos.z)) * Math.min(1, dt * 9) }
     else if (this.beat) this.yaw = this.beat.yaw
     else if (this.seated) this.yaw = this.seated.yaw
     else if (this.activity === 'cricket') this.yaw = this.bat.role === 'bat' ? Math.PI + 0.9 : 0
@@ -1050,12 +1081,12 @@ export class Game {
     h.anim = 'idle'; h.phase = 0
     if (b) { h.anim = b.anim; h.phase = b.activity === 'weights' ? Math.sin(Math.min(1, b.pulse) * Math.PI) : 0; if (b.activity === 'treadmill') { speed = 1.4 + b.pace * 4; h.anim = 'idle' } }
     else if (this.seated) h.anim = 'sit'
-    else if (this.emote) h.anim = this.emote.anim
+    else if (this.emote) h.anim = mate?.act && performance.now() < mate.start ? 'idle' : this.emote.anim
     else if (this.activity === 'basketball' && (this.hoop.charging || (this.hoop.shots && this.hoop.ball.bounces === 0 && !this.hoop.ball.held))) { h.anim = 'throw'; h.phase = this.hoop.charging ? 0.25 : 1 }
     else if (this.activity === 'cricket') { if (this.bat.role === 'bat') { h.anim = 'bat'; h.phase = Math.max(0, this.bat.swing) } else if (this.bat.charging) { h.anim = 'throw'; h.phase = this.bat.charge } }
     else if (this.activity === 'badminton' && this.shuttle.swing < 1) { h.anim = 'swing'; h.phase = this.shuttle.swing }
     else if (this.activity === 'football' && (this.foot.charging || this.kicked < 1)) { h.anim = 'kick'; h.phase = this.foot.charging ? 0 : this.kicked }
-    else if (this.holding > 0) h.anim = this.job?.id === 'pick-litter' ? 'pick' : 'work'
+    else if (this.holding > 0) h.anim = this.job && STOOP.has(this.job.id) ? 'pick' : 'work'
     this.kicked = Math.min(9, this.kicked + dt / 0.42)
     // The dribbling hand follows the ball down and up again
     const ball = this.hoop.ball, dribble = this.activity === 'basketball' && ball.held && this.mineBall && !this.hoop.charging
@@ -1166,7 +1197,7 @@ export class Game {
       if (!r.visible && !n.path) continue
       let speed = 0
       if (n.act && performance.now() > n.act.until) n.act = undefined
-      if (n.act || (n.path && this.beside?.npc === n)) { const face = n.act ? n.turn : Math.atan2(this.pos.x - r.position.x, this.pos.z - r.position.z); r.rotation.y += turn(r.rotation.y, face) * Math.min(1, dt * 7); n.p.anim = n.act?.anim ?? 'idle' }
+      if (n.act || (n.path && this.beside?.npc === n)) { const face = n.act ? n.turn : Math.atan2(this.pos.x - r.position.x, this.pos.z - r.position.z); r.rotation.y += turn(r.rotation.y, face) * Math.min(1, dt * 7); n.p.anim = this.meeting?.npc === n && performance.now() < this.meeting.start ? 'idle' : n.act?.anim ?? 'idle' }
       else if (n.path) {
         const [x, z] = n.path[n.i], dx = x - r.position.x, dz = z - r.position.z, d = Math.hypot(dx, dz)
         if (n.pause > 0) { n.pause -= dt; n.p.anim = n.anim }
@@ -1190,7 +1221,13 @@ export class Game {
       const p = o.peer, was = o.pos.clone(), spot = o.track.at(when), to = new THREE.Vector3(spot.x, spot.y, spot.z)
       if (o.pos.distanceTo(to) > 12) o.pos.copy(to)
       else o.pos.lerp(to, 1 - Math.exp(-dt * 8))
-      o.yaw += turn(o.yaw, spot.yaw) * Math.min(1, dt * 12)
+      const pact = this.emote && this.meeting?.act && this.meeting.other === o ? this.meeting : undefined, begun = performance.now() >= (pact?.start ?? 0)
+      if (pact) {
+        // Their part is played here rather than taken from the slightly late updates
+        o.pos.copy(was); const left = Math.max(0.12, (pact.start - performance.now()) / 1000 - 0.25), d = was.distanceTo(pact.to)
+        o.pos.lerp(pact.to, d > 0.005 ? Math.min(1, (Math.min(2.2, d / left) * dt) / d) : 1)
+      }
+      o.yaw += turn(o.yaw, pact ? Math.atan2(pact.at.x - o.pos.x, pact.at.z - o.pos.z) : spot.yaw) * Math.min(1, dt * (pact ? 9 : 12))
       const speed = Math.hypot(o.pos.x - was.x, o.pos.z - was.z) / Math.max(dt, 0.001), r = o.person.root
       r.position.copy(o.pos); r.rotation.y = o.yaw
       o.phase += dt
@@ -1199,6 +1236,10 @@ export class Game {
       o.person.anim = p.activity === 'cricket' && p.anim === 'throw' && o.pos.z > pitch.z ? 'bat' : p.anim === 'sweep' ? 'work' : p.anim === 'jump' ? 'idle' : p.anim
       o.person.phase = p.anim === 'lift' ? Math.max(0, Math.sin(o.phase * 2.2)) : 1
       if (p.anim === 'walk' || p.anim === 'run') o.person.anim = 'idle'
+      if (pact) o.person.anim = begun ? pact.act! : 'idle'
+      // Their own copy ends a moment later than this one, and starts a moment later too
+      else if (o.met && performance.now() < o.met && PAIRED.has(p.anim as Anim)) o.person.anim = 'idle'
+      if (pact) o.met = this.emote!.until + 2500
       const far = o.pos.distanceToSquared(this.camera.position)
       o.person.ground = far < 200 && Math.abs(floorAt(o.pos.x, o.pos.z) - o.pos.y) < 0.6 ? floorAt : undefined
       if (far < 2500 || this.frame % 3 === 0) o.person.update(far < 2500 ? dt : dt * 3, p.activity === 'treadmill' ? 3.6 : speed > 0.25 ? speed : 0, p.anim === 'jump')
@@ -1247,8 +1288,14 @@ export class Game {
     if (this.activity === 'cricket') { dist = 3.1; side = this.bat.role === 'bat' ? 0.55 : 0.5; up = 1.75 }
     if (this.activity === 'badminton') { dist = 4.4; side = 0; up = 2.1 }
     if (this.seated || this.beat?.anim === 'sit') up = 1.15
+    // Two people greeting share the middle of a closer view
+    const pact = this.meeting?.act ? this.meeting : undefined
+    this.duo += ((pact ? 1 : 0) - this.duo) * (1 - Math.exp(-dt * 4))
+    if (pact) this.between.copy(pact.to)
+    if (this.duo > 0.01) { dist += ((pact?.act === 'dance' ? 3.4 : 2.1) - dist) * this.duo; side *= 1 - this.duo; up -= 0.2 * this.duo }
     const f = new THREE.Vector3(Math.sin(y) * Math.cos(pitchA), Math.sin(pitchA), Math.cos(y) * Math.cos(pitchA)), r = new THREE.Vector3(-Math.cos(y), 0, Math.sin(y))
     const pivot = new THREE.Vector3(this.pos.x, this.pos.y + up, this.pos.z)
+    if (this.duo > 0.01) { pivot.x += (this.between.x - pivot.x) * 0.5 * this.duo; pivot.z += (this.between.z - pivot.z) * 0.5 * this.duo }
     side = Math.min(side, Math.max(0, this.hit.ray(pivot, r, side + 0.2) - 0.2)); pivot.addScaledVector(r, side)
     const back = f.clone().negate(), clear = Math.max(0.5, this.hit.ray(pivot, back, dist + 0.25, true) - 0.25)
     // Walls behind the camera draw it in at once. Pillars, posts and trunks do so gently, and only once they have been in the way for a moment
@@ -1271,6 +1318,9 @@ export class Game {
     if (this.hero) this.hero.root.visible = this.cam > 0.75
   }
   private cam = 3.4
+  /** 1 while the camera shows two people greeting. */
+  private duo = 0
+  private between = new THREE.Vector3()
   /** E went down since the last look, so a quick tap counts even if it is already up. */
   private tapped = false
   private hud(_id: PlaceId, name: string, now: number) {
@@ -1287,7 +1337,7 @@ export class Game {
       } else this.holding = 0
       u.prompt = best ? { key: best.blocked ? '' : 'E', text: (best.hold ? 'Hold to ' + best.text.toLowerCase() : best.text), hold: best.hold ? this.holding / best.hold : 0 } : this.seated ? { key: 'Q', text: 'Stand up', hold: 0 } : null
       const c = this.job && chores.find((q) => q.id === this.job!.id)
-      u.job = c ? { name: c.name, done: this.job!.done.size, total: c.spots.length } : null
+      u.job = c ? { name: c.name, done: this.job!.done.size, total: this.job!.spots.length } : null
       u.sport = this.board()
       u.near = this.look4()
     }
@@ -1305,8 +1355,7 @@ export class Game {
   }
   /** Points the map should show. */
   pins() {
-    const c = this.job && chores.find((q) => q.id === this.job!.id)
-    return { events: this.venues.map((v) => [v.x, v.z] as [number, number]), job: c ? c.spots.filter((_, k) => !this.job!.done.has(k)) : [], peers: [...this.peers.values()].filter((o) => o.pos).map((o) => [o.pos.x, o.pos.z] as [number, number]), look: this.look.yaw }
+    return { events: this.venues.map((v) => [v.x, v.z] as [number, number]), job: this.job ? this.job.spots.filter((_, k) => !this.job!.done.has(k)) : [], peers: [...this.peers.values()].filter((o) => o.pos).map((o) => [o.pos.x, o.pos.z] as [number, number]), look: this.look.yaw }
   }
   /** Used by tests and the title screen to place the player. */
   teleport(x: number, z: number, yaw = this.yaw, pitch = -0.08) { this.floor = 0; this.pos.set(x, floorAt(x, z), z); this.yaw = this.look.yaw = yaw; this.look.pitch = pitch; this.cam = this.look.dist; this.vel.set(0, 0, 0) }

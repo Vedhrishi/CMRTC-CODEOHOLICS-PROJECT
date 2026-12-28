@@ -29,8 +29,8 @@ export const court = { x: -37, z: -136, w: 15, l: 26 }
 // Smaller places come first because the court lies inside the ground.
 export const places: { id: PlaceId; name: string; rect: Rect; level: number }[] = [
   ...wings.map((w) => ({ id: w.id, name: w.name, rect: w.rect, level: 1 })),
-  { id: 'library', name: 'Library', rect: library, level: 3 },
-  { id: 'gym', name: 'Gym', rect: gym, level: 2 },
+  { id: 'library', name: 'Library', rect: library, level: 2 },
+  { id: 'gym', name: 'Gym', rect: gym, level: 3 },
   { id: 'canteen', name: 'Canteen', rect: canteen, level: 1 },
   { id: 'court', name: 'Basketball court', rect: [-46, -28, -153, -122], level: 1 },
   { id: 'ground', name: 'Ground', rect: ground, level: 1 },
@@ -76,12 +76,32 @@ export const foods = [
 ] as const
 export type FoodId = (typeof foods)[number]['id']
 
+// Each round picks some of a chore's spots, so the walk differs every time. With near, they are all in one block.
+const rooms = wings.flatMap((w) => [1, -1].map((dir) => ({ end: dir > 0 ? w.rect[2] + 0.3 : w.rect[3] - 0.3, dir })))
+type Spots = readonly (readonly [x: number, z: number])[]
+const corridor: Spots = wings.flatMap((w) => [13, 4, -5, -14].map((d) => [27.2, (w.rect[2] + w.rect[3]) / 2 + d] as const))
+const boardsAt: Spots = rooms.map((r) => [20, r.end + r.dir * 1.5] as const)
+const aisles: Spots = rooms.flatMap((r) => [1, 4].map((q) => [24.35, r.end + r.dir * (4 + q * 1.55)] as const))
 export const chores = [
-  { id: 'pick-litter', points: 5, xp: 5, perDay: 5, name: 'Pick up litter', where: 'Around the drive and ground', verb: 'Pick up litter', spots: [[-9, -30], [8, -58], [-19, -75], [-24, -100], [9, -118]] },
-  { id: 'water-plants', points: 8, xp: 8, perDay: 3, name: 'Water the plants', where: 'Beds in front of the blocks', verb: 'Water the plants', spots: [[12.2, -17], [12.2, -38], [12.2, -84], [12.2, -104]] },
-  { id: 'sweep-corridor', points: 10, xp: 10, perDay: 3, name: 'Sweep the corridor', where: 'Inside Block A', verb: 'Sweep', spots: [[27.2, -14], [27.2, -23], [27.2, -32], [27.2, -41]] },
-  { id: 'arrange-books', points: 12, xp: 12, perDay: 3, name: 'Arrange the books', where: 'Library, level 3', verb: 'Put the book back', spots: [[-31, -180], [-37, -180], [-43, -180], [-49, -180]] },
+  { id: 'pick-litter', points: 5, xp: 5, perDay: 5, name: 'Pick up litter', where: 'Around the drive and ground', verb: 'Pick up litter', pick: 5, near: false, spots: [[-9, -30], [8, -58], [-19, -75], [-24, -100], [9, -118], [6, -20], [-10, -92], [-30, -60], [-40, -96], [4, -140], [-9.5, -126], [-55, -70]] },
+  { id: 'water-plants', points: 8, xp: 8, perDay: 3, name: 'Water the plants', where: 'Beds in front of the blocks', verb: 'Water the plants', pick: 4, near: false, spots: [[12.2, -17], [12.2, -38], [12.2, -84], [12.2, -104], [12.2, -14], [12.2, -41], [12.2, -87], [12.2, -124]] },
+  { id: 'sweep-corridor', points: 10, xp: 10, perDay: 3, name: 'Sweep the corridor', where: 'Inside Blocks A to C', verb: 'Sweep', pick: 4, near: true, spots: corridor },
+  { id: 'arrange-books', points: 12, xp: 12, perDay: 3, name: 'Arrange the books', where: 'Library, level 2', verb: 'Put the book back', pick: 4, near: false, spots: [[-31, -180], [-37, -180], [-43, -180], [-49, -180], [-34, -180], [-46, -180], [-55, -180]] },
+  { id: 'wipe-boards', points: 8, xp: 8, perDay: 2, name: 'Wipe the boards', where: 'Classrooms in Blocks A to C', verb: 'Wipe the board', pick: 3, near: false, spots: boardsAt },
+  { id: 'straighten-benches', points: 8, xp: 8, perDay: 2, name: 'Straighten the benches', where: 'Classrooms in Blocks A to C', verb: 'Straighten the bench', pick: 4, near: true, spots: aisles },
+  { id: 'clear-tables', points: 8, xp: 8, perDay: 2, name: 'Clear the tables', where: 'Canteen', verb: 'Clear the table', pick: 4, near: false, spots: [[-42.2, -213], [-42.2, -217], [-42.2, -222], [-37, -212], [-37, -216], [-37, -220], [-31.8, -213], [-31.8, -217], [-31.8, -222]] },
+  { id: 'pin-notices', points: 6, xp: 6, perDay: 2, name: 'Pin up the notices', where: 'Notice boards on the drive', verb: 'Pin up the notice', pick: 2, near: false, spots: [[-4.2, -9], [7.8, -61]] },
+  { id: 'rack-weights', points: 12, xp: 12, perDay: 2, name: 'Put the weights back', where: 'Gym, level 3', verb: 'Rack the weights', pick: 4, near: false, spots: [[-124, -162], [-117, -162], [-111, -161.5], [-106, -162], [-101, -161.5], [-113, -164.5]] },
+  { id: 'collect-balls', points: 6, xp: 6, perDay: 2, name: 'Collect the balls', where: 'Around the ground', verb: 'Pick up the ball', pick: 4, near: false, spots: [[-37, -125], [-33, -147], [-46, -28], [-72, -92], [-60, -60], [-90, -74], [-52, -118], [-38, -48]] },
+  { id: 'set-chairs', points: 12, xp: 12, perDay: 2, name: 'Set out the chairs', where: 'Library, for level 3 and up', verb: 'Set out the chair', pick: 4, near: false, spots: [[-48, -162.5], [-43, -163], [-38, -163], [-34, -163]] },
+  { id: 'check-lamps', points: 6, xp: 6, perDay: 2, name: 'Check the lamp posts', where: 'Along the drive', verb: 'Check the lamp', pick: 4, near: false, spots: [[-7, -12], [-7, -34], [-7, -58], [-7, -86], [-7, -112], [-7, -138]] },
 ] as const
+/** The spots for one round: near ones all come from the same block. */
+export function roundOf(c: (typeof chores)[number], random = Math.random): Spots {
+  const all: Spots = c.spots, home = c.near ? wings[Math.floor(random() * wings.length)].rect : null
+  const near = home ? all.filter(([, z]) => z > home[2] && z < home[3]) : all
+  return near.map((s) => ({ s, n: random() })).sort((a, b) => a.n - b.n).slice(0, c.pick).map((q) => q.s)
+}
 export type ChoreId = (typeof chores)[number]['id']
 
 // Each wall is a rectangle facing one axis. u runs left to right for the viewer.

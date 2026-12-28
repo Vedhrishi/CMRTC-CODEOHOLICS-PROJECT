@@ -3,13 +3,21 @@ import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { female } from './plan'
 
-export type Anim = 'idle' | 'walk' | 'run' | 'jump' | 'wave' | 'sit' | 'lift' | 'sweep' | 'throw' | 'cheer' | 'talk' | 'drink' | 'phone' | 'work' | 'bat' | 'swing' | 'kick' | 'clap' | 'laugh' | 'dance' | 'present' | 'stretch' | 'pick' | 'shake' | 'five' | 'bump'
-const CLIP: Partial<Record<Anim, string>> = { jump: 'idle', lift: 'idle', sweep: 'work', throw: 'idle', bat: 'idle', swing: 'idle', kick: 'idle', shake: 'idle', five: 'idle', bump: 'idle' }
+export type Anim = 'idle' | 'walk' | 'run' | 'jump' | 'wave' | 'sit' | 'lift' | 'sweep' | 'throw' | 'cheer' | 'talk' | 'drink' | 'phone' | 'work' | 'bat' | 'swing' | 'kick' | 'clap' | 'laugh' | 'dance' | 'present' | 'stretch' | 'pick' | 'namaste' | 'shake' | 'five' | 'bump'
+const CLIP: Partial<Record<Anim, string>> = { jump: 'idle', namaste: 'idle', dance: 'idle', laugh: 'idle', lift: 'idle', sweep: 'work', throw: 'idle', bat: 'idle', swing: 'idle', kick: 'idle', shake: 'idle', five: 'idle', bump: 'idle' }
 /** Poses that keep the feet planted whatever the ground speed. */
+/** Everyone uses the women's recording of these, because the men's hardly moves. */
+const BIG = new Set(['wave', 'cheer'])
 const PLANTED = new Set<Anim>(['sit', 'lift', 'bat', 'swing'])
 // Walking to sprinting, slowest first. PACE is the metres a second each recording covers, so feet do not slide.
 const GAITS = ['walk', 'brisk', 'jog', 'run', 'sprint']
 const PACE: Record<string, number> = { walk: 1.02, brisk: 1.49, jog: 2.41, run: 2.87, sprint: 5.86, f_walk: 1.21, f_brisk: 1.52, f_jog: 2.27, f_run: 2.76, f_sprint: 5.38 }
+
+type Grip = { to: THREE.Vector3; thumb: THREE.Vector3; close: number; thumbs?: number }
+/** How far each finger joint turns in a closed fist, in radians, from the knuckle out. */
+/** From the middle of the hand to its skin. */
+const PALM = 0.017
+const CURL = [1.35, 1.6, 1.1], THUMB = [0, 0.75, 0.9]
 
 export class People {
   private models = new Map<string, Promise<THREE.Object3D>>()
@@ -46,7 +54,7 @@ export class People {
   }
 }
 
-const UP = new THREE.Vector3(0, 1, 0), RIGHT = new THREE.Vector3(1, 0, 0)
+const UP = new THREE.Vector3(0, 1, 0), OUT = new THREE.Vector3(0, 0, 1), turned = new THREE.Matrix4(), RIGHT = new THREE.Vector3(1, 0, 0)
 const a = new THREE.Vector3(), b = new THREE.Vector3(), hip = new THREE.Vector3(), knee = new THREE.Vector3(), end = new THREE.Vector3(), way = new THREE.Vector3(), bend = new THREE.Vector3(), q0 = new THREE.Quaternion(), q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion()
 
 export class Person {
@@ -60,6 +68,11 @@ export class Person {
   gaze = 0
   /** Where the hands should be, such as on a ball. */
   hands: { L?: THREE.Vector3; R?: THREE.Vector3 } = {}
+  /** How the hands are held: which way the fingers and the thumb point, and how far the fingers and thumb close, from 0 to 1. */
+  grips: { L?: Grip; R?: Grip } = {}
+  private held2: { L?: Grip; R?: Grip } = {}
+  /** Leaning forward from the ankles, in radians. */
+  lean = 0
   /** Goes up by one each time a foot lands. */
   steps = 0
   private tilt = new THREE.Group()
@@ -105,7 +118,7 @@ export class Person {
   /** Draws the body or leaves it out, with or without its shadow in the sun. */
   show(seen: boolean, shade: boolean) { for (const m of this.skins) { m.visible = seen; m.castShadow = shade } }
   /** Women have their own version of most movements. */
-  private own(name: string) { return female.has(this.id) && this.actions.has('f_' + name) ? 'f_' + name : name }
+  private own(name: string) { return (female.has(this.id) || BIG.has(name)) && this.actions.has('f_' + name) ? 'f_' + name : name }
   /** Finds the moment in each gait when the left foot is furthest forward, so they can blend in step. */
   private line() {
     const at = new THREE.Vector3()
@@ -166,7 +179,7 @@ export class Person {
       this.push += (THREE.MathUtils.clamp((this.pace - was) / dt, -9, 9) - this.push) * ease(7)
     }
     this.yaw = yaw
-    this.tilt.rotation.set(THREE.MathUtils.clamp(this.push * 0.014 + this.pace * 0.008, -0.1, 0.16), 0, THREE.MathUtils.clamp(-this.spin * this.pace * 0.012, -0.2, 0.2))
+    this.tilt.rotation.set(THREE.MathUtils.clamp(this.push * 0.014 + this.pace * 0.008, -0.1, 0.16) + this.lean, 0, THREE.MathUtils.clamp(-this.spin * this.pace * 0.012, -0.2, 0.2))
     this.tilt.position.y = 0
     if (this.flying && !air) this.landing = 0
     this.flying = air
@@ -176,11 +189,32 @@ export class Person {
     if (this.pose > 0.02) this.shape(air)
     this.facing += (this.gaze - this.facing) * ease(6)
     if (Math.abs(this.facing) > 0.02) { this.twist('Neck', this.facing * 0.4); this.twist('Head', this.facing * 0.5) }
-    if (this.ground && this.anim !== 'sit' && !air) this.stand(dt)
+    this.act(air)
+    if ((this.ground || this.dip > 0.002) && this.anim !== 'sit' && !air) this.stand(dt)
     for (const s of ['L', 'R'] as const) {
       const to = this.hands[s]
       this.reach[s] += ((to ? 1 : 0) - this.reach[s]) * ease(10)
-      if (to && this.reach[s] > 0.02) this.limb(s + '_UpperArm', s + '_Forearm', s + '_Hand', to, bend.set(s === 'L' ? 0.5 : -0.5, -0.6, -0.6).applyQuaternion(this.root.quaternion), this.reach[s])
+      if (to) { this.aimed[s].copy(to); this.held2[s] = this.grips[s] }
+      if (this.reach[s] <= 0.02) continue
+      const w = this.reach[s] * this.reach[s] * (3 - 2 * this.reach[s])
+      this.limb(s + '_UpperArm', s + '_Forearm', s + '_Hand', this.aimed[s], bend.set(s === 'L' ? 0.5 : -0.5, -0.6, -0.6).applyQuaternion(this.root.quaternion), w)
+      const g = this.held2[s]
+      if (g) this.hold(s, g, w)
+    }
+  }
+  // Letting go eases back from the last place the hand was
+  private aimed = { L: new THREE.Vector3(), R: new THREE.Vector3() }
+  /** Turns the hand and closes its fingers. Fingers lie along x and the thumb is on the z side. */
+  private hold(s: 'L' | 'R', g: Grip, w: number) {
+    const hand = this.bones[s + '_Hand'], side = s === 'R' ? 1 : -1
+    if (!hand) return
+    way.copy(g.to).normalize(); end.copy(g.thumb).multiplyScalar(side); end.addScaledVector(way, -end.dot(way)).normalize(); knee.crossVectors(end, way)
+    this.set(hand, q2.setFromRotationMatrix(turned.makeBasis(way, knee, end)), w)
+    for (let f = 0; f < 5; f++) for (const [k, by] of (f ? CURL : THUMB).entries()) {
+      const bone = this.bones[`${s}_Finger${f}${k || ''}`]
+      if (!bone || (!f && !k)) continue
+      if (!this.undo.has(bone)) this.undo.set(bone, bone.quaternion.clone())
+      bone.quaternion.slerp(q1.setFromAxisAngle(OUT, by * side * (f ? g.close * (1 + (f - 2) * 0.06) : g.thumbs ?? g.close)), w)
     }
   }
   private mix(want: Record<string, number>, rate: number) {
@@ -236,11 +270,11 @@ export class Person {
   }
   /** Puts each foot on the floor beneath it, and bends the knees on landing. */
   private stand(dt: number) {
-    const dip = this.landing < 1 ? Math.sin(Math.PI * Math.sqrt(this.landing)) * 0.16 : 0, at = { L: new THREE.Vector3(), R: new THREE.Vector3() }
+    const dip = this.dip + (this.landing < 1 ? Math.sin(Math.PI * Math.sqrt(this.landing)) * 0.16 : 0), at = { L: new THREE.Vector3(), R: new THREE.Vector3() }
     this.root.updateMatrixWorld(true)
     for (const s of ['L', 'R'] as const) {
       this.bones[s + '_Foot'].getWorldPosition(at[s])
-      const to = THREE.MathUtils.clamp(this.ground!(at[s].x, at[s].z) - this.root.position.y, -0.45, 0.45)
+      const to = this.ground ? THREE.MathUtils.clamp(this.ground(at[s].x, at[s].z) - this.root.position.y, -0.45, 0.45) : 0
       this.lift[s] += (to - this.lift[s]) * (1 - Math.exp(-dt * 16))
     }
     const { L, R } = this.lift
@@ -253,6 +287,55 @@ export class Person {
       foot.updateWorldMatrix(true, false)
       this.set(foot, flat, 1)
     }
+  }
+  /** How far the knees bend, in metres. */
+  private dip = 0
+  private acting = false
+  private act2 = { L: new THREE.Vector3(), R: new THREE.Vector3(), gL: { to: new THREE.Vector3(), thumb: new THREE.Vector3(), close: 0 } as Grip, gR: { to: new THREE.Vector3(), thumb: new THREE.Vector3(), close: 0 } as Grip }
+  /** Arms, knees and shoulders for the dance, the laugh and the namaste, on top of the recording. */
+  private act(air: boolean) {
+    const kind = air || this.pace > 0.2 ? '' : this.anim, t = this.clock, in1 = Math.min(1, t * 2.5)
+    if (kind !== 'dance' && kind !== 'laugh' && kind !== 'namaste') {
+      if (this.acting) { this.acting = false; this.part(); this.hands.L = this.grips.L = undefined }
+      this.dip *= 0.8
+      return
+    }
+    this.acting = true
+    const m = this.act2, put = (s: 'L' | 'R', x: number, y: number, z: number, to: [number, number, number], thumb: [number, number, number], close: number) => {
+      const o = s === 'L' ? 1 : -1, g = s === 'L' ? m.gL : m.gR
+      m[s].set(x * o, y, z).applyQuaternion(this.root.quaternion).add(this.root.position); this.hands[s] = m[s]
+      g.to.set(to[0] * o, to[1], to[2]).applyQuaternion(this.root.quaternion); g.thumb.set(thumb[0] * o, thumb[1], thumb[2]).applyQuaternion(this.root.quaternion); g.close = close; this.grips[s] = g
+    }
+    if (kind === 'dance') {
+      // Two beats a second: arms up and pumping, then side to side, then clapping, four beats each
+      const beat = t * 2, bounce = Math.abs(Math.sin(beat * Math.PI)), part = Math.floor(beat / 8) % 3, sway = Math.sin(beat * Math.PI)
+      this.dip = (0.03 + bounce * 0.055) * in1
+      this.twist('Spine', sway * 0.16 * in1); this.twist('Head', -sway * 0.12 * in1)
+      this.tilt.rotation.z += sway * 0.035 * in1
+      if (part === 0) for (const [s, o] of [['L', 1], ['R', -1]] as const) put(s, 0.36, 1.66 + bounce * 0.13, 0.16 + o * sway * 0.05, [-0.25, 1, 0.05], [-0.4, 0, -1], 0.12)
+      else if (part === 1) for (const [s, o] of [['L', 1], ['R', -1]] as const) { const up = 0.5 + 0.5 * o * sway; put(s, 0.34 - up * 0.08, 1.12 + up * 0.55, 0.3, [-0.3, 0.6 + up * 0.5, 0.55], [-0.7, 0.4, 0], 0.75) }
+      else for (const s of ['L', 'R'] as const) { const gap = 0.03 + (1 - bounce) * 0.17; put(s, gap, 1.38, 0.36, [-0.12, 0.85, 0.5], [0, 0.5, -0.85], 0.06) }
+    } else if (kind === 'laugh') {
+      // Doubles over a little, one hand on the belly and one on the knee side, shoulders shaking
+      const go = Math.sin(Math.min(1, t / 5) * Math.PI) ** 0.5, shake = Math.sin(t * 27) * go
+      this.dip = 0.05 * go
+      this.pitch('Spine', 0.2 * go + shake * 0.018); this.pitch('Spine1', 0.14 * go + shake * 0.02); this.pitch('Head', (Math.sin(t * 2.1) * 0.16 - 0.24) * go)
+      put('R', 0.02, 1.08, 0.24 + go * 0.05, [-0.95, 0.05, 0.1], [0, 1, 0.1], 0.2)
+      put('L', 0.2, 1.0, 0.2 + go * 0.06, [-0.9, 0.05, 0.3], [0, 1, 0.1], 0.2)
+    } else {
+      // Palms together at the chest with a small bow
+      const bow = THREE.MathUtils.smoothstep(t, 0.45, 0.95) - THREE.MathUtils.smoothstep(t, 1.7, 2.2)
+      this.pitch('Spine', bow * 0.16); this.pitch('Head', bow * 0.24)
+      if (t < 2.3) for (const s of ['L', 'R'] as const) put(s, 0.02, 1.24 - bow * 0.03, 0.25 + bow * 0.06, [-0.02, 1, 0.22], [0, 0.22, -1], 0.03)
+      else this.hands.L = this.hands.R = undefined
+    }
+  }
+  /** Bends a bone forward. */
+  private pitch(name: string, by: number) {
+    const bone = this.bones[name]
+    if (!bone?.parent) return
+    bone.updateWorldMatrix(true, false)
+    this.set(bone, q2.setFromAxisAngle(b.copy(RIGHT).applyQuaternion(this.root.quaternion), by).multiply(bone.getWorldQuaternion(q1)), 1)
   }
   private shape(air: boolean) {
     const p = this.phase
@@ -282,20 +365,43 @@ export class Person {
       this.aim('L_UpperArm', 0.7, -0.5, THREE.MathUtils.lerp(0.6, -0.2, e), w * 0.8); this.aim('R_UpperArm', -0.7, -0.5, THREE.MathUtils.lerp(-0.4, 0.4, e), w * 0.8)
     }
   }
-  /** Brings the right hands of two people together for a handshake, high five or fist bump. */
+  /** Brings the right hands of two people together for a handshake, high five or fist bump. Both use the same clock, so they meet in time. */
   greet(other?: Person) {
-    const t = this.clock, me = this.root.position, kind = this.anim, f = this.touch, y0 = this.root.rotation.y
-    if (other) f.set((other.root.position.x - me.x) / 2, 0, (other.root.position.z - me.z) / 2)
-    else f.set(Math.sin(y0) * 0.45, 0, Math.cos(y0) * 0.45)
-    const long = f.length() || 1
-    // Hands meet, hold for a moment and part again
-    const meet = kind === 'shake' ? THREE.MathUtils.smoothstep(t, 0.15, 0.6) : THREE.MathUtils.smoothstep(t, 0.45, 0.62) - THREE.MathUtils.smoothstep(t, 0.85, 1.25) * 0.8
-    f.multiplyScalar((long - (kind === 'shake' ? 0.07 : 0.05) - (1 - meet) * 0.18) / long)
-    f.y = kind === 'five' ? 1.5 + meet * 0.08 : kind === 'bump' ? 1.2 : 1.02 + (t > 0.6 && t < 2 ? Math.sin((t - 0.6) * 13) * 0.045 : 0)
-    // Each palm sits just beside the other
-    f.add(me); f.x -= Math.cos(y0) * 0.02; f.z += Math.sin(y0) * 0.02
-    this.hands.R = t < (kind === 'shake' ? 2.1 : 1.35) ? f : undefined
+    const t = this.clock, me = this.root.position, kind = this.anim, y0 = this.root.rotation.y, ease = THREE.MathUtils.smoothstep
+    const go = this.fore, left = this.side
+    if (other) go.set(other.root.position.x - me.x, 0, other.root.position.z - me.z); else go.set(Math.sin(y0) * 0.9, 0, Math.cos(y0) * 0.9)
+    const half = go.length() / 2, floor = other ? (other.root.position.y - me.y) / 2 : 0, w = this.touch, g = this.grip
+    go.normalize(); left.set(go.z, 0, -go.x)
+    let until = 1.5, near = 0
+    if (kind === 'shake') {
+      // Thumbs up, palms flat together, then three small pumps
+      until = 2.3; near = ease(t, 0.1, 0.6)
+      const pump = t > 0.65 && t < 2 ? Math.sin((t - 0.65) * 13.96) * 0.032 * Math.min(1, (2 - t) * 3) : 0
+      g.to.copy(go).multiplyScalar(0.93).addScaledVector(left, 0.36); g.to.y = 0.05 + pump * 1.5
+      g.thumb.copy(UP); g.close = 0.1 + near * 0.27; g.thumbs = 0.15 + near * 0.35
+      w.copy(go).multiplyScalar(half - (1 - near) * 0.12).addScaledVector(g.to, -0.07)
+      w.addScaledVector(left, -0.93 * PALM).addScaledVector(go, 0.36 * PALM); w.y += 1.03 + pump
+    } else if (kind === 'five') {
+      // Drawn back beside the head, a clap at 0.62 seconds, then away again
+      near = ease(t, 0.38, 0.62) - ease(t, 0.74, 1.15)
+      g.to.copy(UP).addScaledVector(go, (near - 0.75) * 0.5); g.thumb.copy(left); g.close = 0.04; g.thumbs = 0
+      w.copy(go).multiplyScalar(half - PALM - (1 - near) * 0.24).addScaledVector(left, (1 - near) * -0.12); w.y = 1.5 + near * 0.05
+    } else {
+      // Drawn back to the ribs, knuckles touch at 0.6 seconds, then the hands open as they part
+      near = ease(t, 0.35, 0.6) - ease(t, 0.8, 1.2)
+      const open = ease(t, 0.85, 1.15)
+      g.to.copy(go); g.to.y = 0.05; g.thumb.copy(left).addScaledVector(UP, 0.5); g.close = 1 - open * 0.9; g.thumbs = 1 - open
+      w.copy(go).multiplyScalar(half - 0.106 - (1 - near) * 0.2).addScaledVector(left, (1 - near) * -0.1); w.y = 1.2 + open * 0.08
+    }
+    w.add(me); w.y += floor
+    this.lean = (kind === 'shake' ? near * (1 - ease(t, 1.9, 2.4)) : near) * 0.055
+    this.hands.R = t < until ? w : undefined; this.grips.R = t < until ? g : undefined
   }
+  /** Lets go after a greeting. */
+  part() { this.hands.R = this.grips.R = undefined; this.lean = 0 }
+  private fore = new THREE.Vector3()
+  private side = new THREE.Vector3()
+  private grip: Grip = { to: new THREE.Vector3(), thumb: new THREE.Vector3(), close: 0, thumbs: 0 }
   private touch = new THREE.Vector3()
   dispose() { this.mixer.stopAllAction(); this.root.removeFromParent() }
 }
