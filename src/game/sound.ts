@@ -41,6 +41,11 @@ export class Sound {
   clank() { this.tone(1250, 1180, 0.22, 0.08, 0, 'triangle'); this.burst(2600, 0.06, 0.12, 4) }
   ding() { this.tone(880, 880, 0.35, 0.12); this.tone(660, 660, 0.5, 0.1, 0.28) }
   spray() { this.burst(5200, 0.09, 0.09, 0.7) }
+  jet() { this.burst(3400 + Math.random() * 900, 0.13, 0.13, 0.6) }
+  splat(near: boolean) { this.burst(1300 + Math.random() * 500, 0.12, near ? 0.4 : 0.14, 0.7) }
+  splash() { this.burst(700, 0.5, 0.6, 0.5); this.burst(2600, 0.35, 0.25, 0.5) }
+  drip(loud: number) { this.tone(900 + Math.random() * 500, 1900, 0.07, 0.12 * loud) }
+  pipes() { this.tone(70, 48, 1.3, 0.4); this.burst(240, 1.4, 0.5, 2); this.burst(5200, 1.1, 0.05, 1) }
   step(speed: number, soft: boolean) { this.burst(soft ? 380 : 900 + Math.random() * 300, soft ? 0.1 : 0.06, Math.min(0.3, 0.07 + speed * 0.028), 0.8) }
   frame(dt: number, indoors: boolean, night: number) {
     if (!this.ctx || !this.on) return

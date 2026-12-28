@@ -8,7 +8,7 @@ import type { Greet, Live, LiveEvent, LiveState, Peer } from './live'
 import { canvasTexture, shrink, sign, makeMaterials, type Materials } from './materials'
 import { People, Person, type Anim } from './people'
 import { DELAY, Track } from './track'
-import { benchSeats, chores, edge, floorAt, foods, frontD, frontK, gym, heightAt, inside, noticeBoards, library, paintWalls, people, pitch, placeAt, places, wings, PLINTH, court, gallery, liftAt, goal, STOREY, type ChoreId, type PlaceId } from './plan'
+import { benchSeats, chores, edge, floorAt, foods, frontD, frontK, gym, heightAt, inside, noticeBoards, library, paintWalls, people, pitch, placeAt, places, wings, PLINTH, court, gallery, tap, liftAt, goal, STOREY, type ChoreId, type PlaceId } from './plan'
 import type { Backend, Player } from './practice'
 import type { News } from './social'
 import { Sound } from './sound'
@@ -16,6 +16,7 @@ import { clockText, DayNight, hourAt } from './sky'
 import { HOME, stalls } from './stalls'
 import { Badminton, Basketball, Cricket, Football, shuttleCourt, type BallMsg, type SportHud } from './sports'
 import { Walls } from './walls'
+import { leakingTap, Water } from './water/play'
 
 export type Phase = 'loading' | 'title' | 'pick' | 'play' | 'removed'
 /** What two people can do side by side. */
@@ -32,7 +33,7 @@ export const moves: { id: Anim; name: string; ms: number }[] = [
   { id: 'wave', name: 'Wave', ms: 2700 }, { id: 'clap', name: 'Clap', ms: 5000 }, { id: 'cheer', name: 'Cheer', ms: 4800 },
   { id: 'dance', name: 'Dance', ms: 15500 }, { id: 'laugh', name: 'Laugh', ms: 5600 }, { id: 'stretch', name: 'Stretch', ms: 6300 },
 ]
-export type Panel = 'menu' | 'lift' | 'person' | 'club' | 'moves' | 'food' | 'jobs' | 'board' | 'help' | 'news' | 'people' | 'chat' | null
+export type Panel = 'menu' | 'lift' | 'person' | 'club' | 'moves' | 'food' | 'jobs' | 'board' | 'help' | 'news' | 'people' | 'chat' | 'water' | null
 export type Notice = { title: string; by: string; when?: string }
 export type Ui = {
   phase: Phase; progress: number; me: Player | null; place: string; clock: string; night: boolean
@@ -133,6 +134,8 @@ export class Game {
   private batMesh!: THREE.Object3D
   private bowler?: Person
   private rival?: Person
+  /** The hidden water gun matches. While one is on, it takes over the picture and the controls. */
+  water?: Water
   private doors: Record<'library' | 'gym', THREE.Group> = { library: new THREE.Group(), gym: new THREE.Group() }
   private raf = 0
   private due = 0
@@ -185,7 +188,7 @@ export class Game {
     this.hit = new Colliders(this.campus.boxes)
     for (const w of wings) for (let f = 0; f < 5; f++) this.doorsTo(w.id, f, 0)
     this.liftDoors.frustumCulled = false; this.scene.add(this.liftDoors)
-    this.scene.add(this.campus.group, this.walls.group, this.jobMarks, this.flags)
+    this.scene.add(leakingTap(this.mats), this.campus.group, this.walls.group, this.jobMarks, this.flags)
     this.day = new DayNight(this.renderer, this.scene, this.mats, this.campus.lamps, this.lite ? 2 : 5)
     this.set({ progress: 0.25 })
     this.flora = new Flora(this.campus.trees)
@@ -428,6 +431,7 @@ export class Game {
     this.floor = 0; this.pos.set(0, 0, -4); this.yaw = this.look.yaw = Math.PI
     this.set({ phase: 'play', panel: this.ui.practice || me.points < 1 ? 'help' : null })
     this.connect(me)
+    this.water ??= this.pump()
     void this.pulse()
     // Only players can load these, so not before this point
     for (const w of paintWalls) void this.opt.backend.graffiti(w.id as never).then((d) => this.walls.show(w.id, d)).catch(() => {})
@@ -436,13 +440,23 @@ export class Game {
     if (this.live || !this.opt.live) return
     this.live = this.opt.live({ me: { id: me.id, name: me.name ?? 'Player', character: { model: this.ui.model } as Character }, onPeers: (p) => this.meet(p), onEvent: (e) => this.hear(e) })
   }
+  private pump() {
+    const game = this
+    return new Water({
+      renderer: this.renderer, view: this.host, mats: this.mats, sound: this.sound, lite: this.lite, keys: this.keys, stick: this.stick,
+      me: () => ({ id: this.ui.me!.id, name: this.ui.me!.name ?? 'Player', character: { model: this.ui.model } as Character }),
+      make: (id) => this.people.make(id).then((p) => this.ready(p)), modelOf: (c) => modelOf(c as Character),
+      blocked: (id) => game.blocked.has(id), say: (t) => this.say(t), menu: (on) => this.open(on ? 'water' : null),
+      pause: () => { if (this.ui.paint) this.endPaint(); if (this.activity || this.seated) this.leave(); this.emote = null; this.vel.set(0, 0, 0) },
+    })
+  }
   private take(me: Player) {
     this.offset = me.serverTime - Date.now()
     const old = this.ui.me
     if (old && me.level > old.level) { const opened = places.filter((p) => p.level > old.level && p.level <= me.level).map((p) => p.name.toLowerCase()); this.say(`Level ${me.level}${opened.length ? `. The ${opened.join(' and ')} ${opened.length > 1 ? 'are' : 'is'} open to you` : ''}`, 6000) }
     const out = me.status === 'kicked' || me.status === 'banned' || me.status === 'pending'
     if (out && this.live) { this.live.leave(); this.live = undefined; this.meet([]) }
-    if (out) document.exitPointerLock?.()
+    if (out) { document.exitPointerLock?.(); this.water?.dispose(); this.water = undefined }
     const back = !out && this.ui.phase === 'removed'
     this.set({ me, ...(out ? { phase: 'removed' as Phase, panel: null } : {}) })
     if (this.campus) for (const k of ['library', 'gym'] as const) { const open = me.level >= places.find((p) => p.id === k)!.level; this.campus.doors[k].forEach((b) => (b.open = open)); this.doors[k].visible = !open }
@@ -507,26 +521,27 @@ export class Game {
     on(window, 'keydown', (e: KeyboardEvent) => {
       if (/INPUT|TEXTAREA|SELECT/.test((e.target as HTMLElement)?.tagName ?? '') || this.ui.phase !== 'play') return
       // These panels hold forms, so they take every key themselves and ask before closing
-      if (this.ui.panel === 'club' || this.ui.panel === 'news' || this.ui.panel === 'people') return
+      if (this.ui.panel === 'water' || this.ui.panel === 'club' || this.ui.panel === 'news' || this.ui.panel === 'people') return
       if (['Tab', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault()
       if (e.repeat) return
       this.sound.start(); this.keys.add(e.code); this.inputs++; this.press(e.code)
     })
     on(window, 'keyup', (e: KeyboardEvent) => this.keys.delete(e.code))
-    on(window, 'blur', () => { this.keys.clear(); this.mouse.down = false })
+    on(window, 'blur', () => { this.keys.clear(); this.mouse.down = false; if (this.water) this.water.trigger = false })
     on(window, 'resize', () => this.resize())
     on(el, 'webglcontextrestored', () => this.day.refresh())
     on(document, 'pointerlockchange', () => this.set({ locked: document.pointerLockElement === el }))
     on(el, 'pointerdown', (e: PointerEvent) => {
       if (this.ui.phase !== 'play') return
       this.sound.start(); this.inputs++; this.mouse.down = true; this.mouse.x = e.clientX; this.mouse.y = e.clientY
+      if (this.water?.on) { if (e.pointerType === 'touch') return; if (document.pointerLockElement !== el) { try { void Promise.resolve(el.requestPointerLock()).catch(() => {}) } catch { /* dragging still works */ } } if (e.button === 0) this.water.trigger = true; return }
       if (this.ui.paint) { this.point(e); this.spray(true); return }
       if (this.ui.panel) { this.open(null); return }
       if (e.pointerType === 'touch') return
       if (document.pointerLockElement !== el) { try { void Promise.resolve(el.requestPointerLock()).catch(() => {}) } catch { /* dragging still works */ } if (!this.activity) return }
       if (e.button === 0) this.action(true)
     })
-    on(window, 'pointerup', (e: PointerEvent) => { if (!this.mouse.down) return; this.mouse.down = false; this.stroke = null; if (!this.ui.paint && e.pointerType !== 'touch') this.action(false) })
+    on(window, 'pointerup', (e: PointerEvent) => { if (!this.mouse.down) return; this.mouse.down = false; this.stroke = null; if (this.water?.on) { if (e.pointerType !== 'touch') this.water.trigger = false; return } if (!this.ui.paint && e.pointerType !== 'touch') this.action(false) })
     on(window, 'pointermove', (e: PointerEvent) => {
       if (this.ui.phase !== 'play') return
       if (this.ui.paint) { this.point(e); if (this.mouse.down) this.spray(false); return }
@@ -540,6 +555,7 @@ export class Game {
       this.swing = jump
       if (jump > 300 || (locked && jump > 90 && jump > was * 8 + 40)) return
       if ((this.looked += Math.abs(dx) + Math.abs(dy)) > 80) { this.looked = 0; this.inputs++ }
+      if (this.water?.on) return this.water.aim(dx, dy)
       if (!this.ui.looked) this.set({ looked: true })
       this.look.yaw -= dx * 0.0024; this.look.pitch = clamp(this.look.pitch - dy * 0.002, -1.1, 0.75)
     })
@@ -547,6 +563,8 @@ export class Game {
     on(el, 'contextmenu', (e: Event) => e.preventDefault())
   }
   private press(k: string) {
+    if (this.water?.on) { if (k === 'Space') this.water.jump(); else if (k === 'KeyM') this.set({ sound: this.sound.toggle() }); return }
+    if (this.water?.ui.invite && !this.ui.panel && (k === 'KeyY' || k === 'KeyX')) return this.water.answer(k === 'KeyY')
     if (k === 'Tab') return this.open(this.ui.panel === 'board' ? null : 'board')
     if (k === 'KeyJ') return this.open(this.ui.panel === 'jobs' ? null : 'jobs')
     if (k === 'KeyN') return this.open(this.ui.panel === 'news' ? null : 'news')
@@ -682,7 +700,7 @@ export class Game {
     this.emote = { anim: id, until: performance.now() + m.ms }
   }
   visit(club: string) { this.club = club; this.open('club') }
-  open(panel: Panel) { if (!panel && (this.ui.panel === 'news' || this.ui.panel === 'people')) this.newsAt = 0; if (panel) document.exitPointerLock?.(); this.keys.clear(); this.set({ panel }) }
+  open(panel: Panel) { if (this.ui.panel === 'water' && panel !== 'water') this.water?.closed(); if (!panel && (this.ui.panel === 'news' || this.ui.panel === 'people')) this.newsAt = 0; if (panel) document.exitPointerLock?.(); this.keys.clear(); this.set({ panel }) }
   /** The left mouse button, or Space, for whatever the player is doing. */
   private action(down: boolean) {
     if (this.beat) { if (down) this.tap(); return }
@@ -732,6 +750,7 @@ export class Game {
     for (const [x, z, r] of benchSeats.slice(2)) a.push({ x, z, r: 1.5, text: 'Sit down', run: () => { this.seated = { at: new THREE.Vector3(x, 0, z), yaw: r } } })
     for (const w of paintWalls) { const nx = Math.sin(w.ry), nz = Math.cos(w.ry); a.push({ x: w.x + nx * 2.4, z: w.z + nz * 2.4, r: 5, text: `Paint on ${w.name}`, run: () => this.startPaint(w.id) }) }
     for (const [x, z, r] of noticeBoards) a.push({ x: x + Math.sin(r) * 1.2, z, r: 2.2, text: 'Read the notice board', run: () => this.open('news') })
+    if (this.water) { const known = this.water.found; a.push({ x: tap.x + Math.sin(tap.ry) * 0.6, z: tap.z + Math.cos(tap.ry) * 0.6, r: 1, text: known ? 'Open the store room' : 'Turn the leaking tap', hold: known ? undefined : 1.4, run: () => this.water?.discover() }) }
     if (this.job) {
       const c = chores.find((q) => q.id === this.job!.id)!
       if (this.job.done.size === c.spots.length && !this.job.busy) a.push({ x: this.pos.x, z: this.pos.z, r: 1, text: 'Hand in the finished chore', run: () => void this.finishJob() })
@@ -935,12 +954,21 @@ export class Game {
   }
   met = ''
   /** On-screen controls for phones. */
-  stick = { x: 0, y: 0 }
+  readonly stick = { x: 0, y: 0 }
   hold(code: string, down: boolean) { if (this.ui.phase !== 'play') return; this.inputs++; if (code === 'Mouse') return this.action(down); if (down) { this.keys.add(code); this.press(code) } else this.keys.delete(code) }
   /** Advances and draws one frame. Tests call this directly. */
   step(dt: number, draw = true) {
     this.frame++
     const phase = this.ui.phase, now = performance.now()
+    if (this.water?.on) {
+      // The campus waits. The player still counts as here, standing where they left
+      if (this.keys.size || this.water.trigger) this.inputs++
+      if (now - this.lastBeat > 11000) void this.pulse()
+      this.sound.frame(dt, true, 0); this.send(now)
+      if (this.resized && draw) this.size()
+      if (now > this.uiDue) { this.uiDue = now + 500; this.set({ fps: Math.min(60, Math.round(1000 / this.slow)), ...(now > this.toastUntil ? { toast: '' } : {}) }) }
+      return this.water.step(dt, now, draw, this.frame % QUALITY[this.tier].shade === 0)
+    }
     wind.value += dt
     if (phase === 'play') this.move(dt)
     this.npc(dt)
@@ -958,7 +986,7 @@ export class Game {
     for (const i of this.campus.interiors) { const see = inside(i.rect, this.camera.position.x, this.camera.position.z, 34); for (const m of i.mesh) m.visible = see }
     this.renderer.shadowMap.needsUpdate = this.frame % QUALITY[this.tier].shade === 0
     if (phase === 'play') {
-      this.sound.frame(dt, room, this.day.night)
+      this.sound.frame(dt, room, this.day.night); if (!this.floor) this.water?.leak(this.pos, now)
       if (now > this.newsAt) void this.readNews()
       if (now - this.lastBeat > 11000 || (at.id !== this.lastPlace && now - this.lastBeat > 1500)) { this.lastPlace = at.id; void this.pulse() }
       this.send(now)
@@ -1315,6 +1343,7 @@ export class Game {
     cancelAnimationFrame(this.raf)
     this.stop.forEach((f) => f())
     this.live?.leave()
+    this.water?.dispose()
     this.sound.stop()
     this.renderer.dispose()
     this.renderer.domElement.remove()
