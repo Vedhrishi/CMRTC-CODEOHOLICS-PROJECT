@@ -1,4 +1,4 @@
-import type { Activity, Art, Character, Chore, Drawing, Food, Me, Rank, Wall } from './client'
+import type { Activity, Art, Character, Chore, Drawing, Food, Mark, Me, Rank, Wall } from './client'
 import { chores, foods, levelFor, placeAt } from './plan'
 
 /** The calls the game makes for saved data. client.ts and the practice version both fit it. */
@@ -13,12 +13,16 @@ export type Backend = {
   graffiti(wall: Wall, since?: number): Promise<Drawing[]>
   paint(wall: Wall, art: Art): Promise<{ id: string }>
   reportGraffiti(id: string, reason: string): Promise<null>
+  setLook(looks: Character): Promise<Me>
+  marks(): Promise<Mark[]>
+  leaveMark(m: { text: string; color: string }): Promise<Mark>
+  adminMark(slot: number, keep: boolean): Promise<null>
 }
 
 const KEY = 'cmrtc-campus-practice'
 const WEEK = 7 * 864e5
 export type Player = Me
-type Save = Player & { beatAt: number; day: string; art: Drawing[] }
+type Save = Player & { beatAt: number; day: string; art: Drawing[]; mark?: Mark }
 
 /** Browser-only version for trying the game without accounts. Nothing here is protected or shared. */
 export function practice(): Backend {
@@ -29,9 +33,19 @@ export function practice(): Backend {
   let s = fresh()
   try { s = { ...s, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') } } catch { /* storage is off, play without saving */ }
   s.beatAt = 0
+  let campusDay = 0
+  const deal = () => {
+    const now = Math.floor(Date.now() / 9e5), last = s.chores ?? []
+    if (campusDay === now && last.some((c) => !c.done)) return
+    campusDay = now
+    const left = chores.filter((c) => (s.choresToday[c.id] ?? 0) < c.perDay && !(c.where as string).includes('level'))
+    s.chores = left.map((c) => ({ c, n: Math.random() + (last.some((q) => q.id === c.id) ? 1 : 0) })).sort((a, b) => a.n - b.n)
+      .slice(0, 4).map(({ c }) => ({ id: c.id, done: false, perDay: c.perDay }))
+  }
   const out = (): Me => {
     const day = new Date().toDateString()
     if (s.day !== day) { s.day = day; s.choresToday = {} }
+    deal()
     s.level = levelFor(s.xp); s.serverTime = Date.now()
     try { localStorage.setItem(KEY, JSON.stringify(s)) } catch { /* as above */ }
     return { ...s, stats: { ...s.stats }, choresToday: { ...s.choresToday } }
@@ -58,7 +72,7 @@ export function practice(): Backend {
       out()
       const done = s.choresToday[id] ?? 0, pay = chores.find((c) => c.id === id)!
       if (done >= pay.perDay) throw Error('You have done this chore enough for today')
-      s.choresToday[id] = done + 1; s.points += pay.points; s.xp += pay.xp
+      s.choresToday[id] = done + 1; s.chores = s.chores?.map((c) => (c.id === id ? { ...c, done: true } : c)); s.points += pay.points; s.xp += pay.xp
       return out()
     },
     buyFood: async (id) => {
@@ -79,6 +93,15 @@ export function practice(): Backend {
       return { id }
     },
     reportGraffiti: async (id) => { s.art = s.art.filter((d) => d.id !== id); out(); return null },
+    setLook: async (looks) => { s.character = looks; return out() },
+    marks: async () => (s.mark ? [s.mark] : []),
+    leaveMark: async ({ text, color }) => {
+      if (s.mark) throw Error('You have already left your mark. It stays for good.')
+      s.mark = { slot: 0, name: s.name ?? 'You', text: text.trim().slice(0, 60), color, model: s.character?.model ?? 'arjun', mine: true, hidden: false }
+      out()
+      return s.mark
+    },
+    adminMark: async () => null,
   }
 }
 export const choreName = (id: string) => chores.find((c) => c.id === id)?.name ?? id

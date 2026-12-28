@@ -2,11 +2,16 @@ import { cloud } from '../client'
 
 export type Activity =
   | 'cricket' | 'football' | 'basketball' | 'badminton' | 'weights' | 'treadmill' | 'spot' | 'study' | 'class'
-export type Chore = 'sweep-corridor' | 'water-plants' | 'pick-litter' | 'arrange-books'
+export type Chore =
+  | 'sweep-corridor' | 'water-plants' | 'pick-litter' | 'arrange-books' | 'wipe-boards' | 'straighten-benches'
+  | 'clear-tables' | 'pin-notices' | 'rack-weights' | 'collect-balls' | 'set-chairs' | 'check-lamps'
 export type Food = 'samosa' | 'chai' | 'dosa' | 'biryani'
 export type Wall = 'wall-gate' | 'wall-east' | 'wall-court' | 'wall-block-a'
 export type Character = {
   model: 'arjun' | 'ananya' | 'dev' | 'meera' | 'kabir' | 'sana' | 'rahul' | 'priya'
+  /** Clothes colours as '#rrggbb'. Left out for the original clothes. */
+  top?: string | null
+  bottom?: string | null
 }
 export type Me = {
   id: string
@@ -21,14 +26,20 @@ export type Me = {
   tired: boolean
   stats: { strength: number; stamina: number; agility: number }
   choresToday: Partial<Record<Chore, number>>
+  /** The chores the server picked for this player. New ones come each campus day and once all are done. */
+  chores?: { id: Chore; done: boolean; perDay: number }[]
   status: 'active' | 'pending' | 'kicked' | 'banned'
   reason: string
   admin: boolean
   serverTime: number
-  /** The Google account's name, only before the player has joined. */
+  /** The name on the Google or LinkedIn account, only before the player has joined. */
   suggested?: string | null
+  /** 'needed' until LinkedIn is connected, where that is required. After that the LinkedIn name is the player's name. */
+  linkedin?: 'needed' | 'done' | null
 }
 export type Rank = {
+  /** Missing in the practice version. */
+  id?: string
   rank: number
   name: string
   level: number
@@ -42,6 +53,8 @@ export type Rank = {
 /** size is the brush width as a share of the wall's height, 0.002 to 0.1. Points run from 0 to 1. */
 export type Art = { strokes: { color: string; size: number; points: [number, number][] }[] }
 export type Drawing = { id: string; wall: Wall; art: Art; by: string; mine: boolean; painted: number }
+/** A player's place on the remembrance board. Hidden marks reach only their player and admins. */
+export type Mark = { slot: number; name: string; text: string; color: string; model: Character['model']; mine: boolean; hidden: boolean }
 
 /** False until the Supabase settings are filled in. Use the practice version then. */
 export const configured = !!cloud
@@ -65,6 +78,15 @@ export async function signIn(email: string) {
   })
   if (error) throw error
 }
+/** Opens LinkedIn and comes back to this page with it added to the same account. */
+export async function connectLinkedIn() {
+  if (!cloud) throw Error('Player accounts are not set up yet')
+  const { error } = await cloud.auth.linkIdentity({
+    provider: 'linkedin_oidc',
+    options: { redirectTo: location.origin + location.pathname },
+  })
+  if (error) throw Error('Could not open LinkedIn. Please try again.')
+}
 export async function signOut() {
   await cloud?.auth.signOut()
 }
@@ -82,3 +104,9 @@ export const leaderboard = () => call<Rank[]>('leaderboard')
 export const graffiti = (wall: Wall, since = 0) => call<Drawing[]>('graffiti', { wall, since })
 export const paint = (wall: Wall, art: Art) => call<{ id: string }>('paint', { wall, art })
 export const reportGraffiti = (id: string, reason: string) => call<null>('report', { id, reason })
+export const setLook = (looks: Character) => call<Me>('look', { looks })
+/** The remembrance board. Each player leaves one mark, for good. Text is 1 to 60 letters, color '#rrggbb'. */
+export const marks = () => call<Mark[]>('marks')
+export const leaveMark = (m: { text: string; color: string }) => call<Mark>('leave_mark', m)
+/** Admins only. keep false takes a mark down, true puts it back. */
+export const adminMark = (slot: number, keep: boolean) => call<null>('admin_mark', { slot, keep })

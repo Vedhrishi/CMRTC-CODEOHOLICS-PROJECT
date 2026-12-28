@@ -97,40 +97,43 @@ begin
 
  -- Levels, gym and energy
  for i in 1..10 loop v:=pg_temp.beat(2,15,-100,-170,'weights');end loop;
- perform pg_temp.want((v->'stats'->>'strength')::numeric=0 and (v->>'level')::int=1,'gym pays nothing below level 2');
+ perform pg_temp.want((v->'stats'->>'strength')::numeric=0 and (v->>'level')::int=1,'gym pays nothing at level 1');
  perform game.pay(auth.uid(),'test','xp',1,20,0,50);
  for i in 1..5 loop v:=pg_temp.beat(2,15,-100,-170,'weights');end loop;
- perform pg_temp.want((v->>'level')::int=2 and (v->'stats'->>'strength')::numeric>=.5,'level 2 trains strength in the gym');
+ perform pg_temp.want((v->'stats'->>'strength')::numeric=0 and (v->>'level')::int=2,'gym pays nothing at level 2');
+ perform game.pay(auth.uid(),'test','xp',1,0,0,150);
+ for i in 1..5 loop v:=pg_temp.beat(2,15,-100,-170,'weights');end loop;
+ perform pg_temp.want((v->>'level')::int=3 and (v->'stats'->>'strength')::numeric>=.5,'level 3 trains strength in the gym');
  update game.players set energy=0 where id=auth.uid();
  w:=v;
  for i in 1..3 loop v:=pg_temp.beat(2,15,-100,-170);end loop;
  perform pg_temp.want((v->>'energy')::numeric>0,'rest brings energy back');
 
  -- Playing together
- update game.players set xp=50 where id in('00000000-0000-4000-8000-000000000004','00000000-0000-4000-8000-000000000005');
+ update game.players set xp=200 where id in('00000000-0000-4000-8000-000000000004','00000000-0000-4000-8000-000000000005');
  for i in 1..5 loop
  w:=pg_temp.beat(5,15,-100,-170,'weights',5,array['00000000-0000-4000-8000-000000000004']::uuid[]);
  v:=pg_temp.beat(4,15,-101,-170,'spot',5,array['00000000-0000-4000-8000-000000000005']::uuid[]);end loop;
- perform pg_temp.want((v->>'xp')::int=56 and (v->>'points')::int=2 and (v->>'energy')::numeric=100,'helping a lifter pays 6 xp and 2 points a minute');
- perform pg_temp.want((w->>'xp')::int=56,'a helper is not a lifting partner');
+ perform pg_temp.want((v->>'xp')::int=206 and (v->>'points')::int=2 and (v->>'energy')::numeric=100,'helping a lifter pays 6 xp and 2 points a minute');
+ perform pg_temp.want((w->>'xp')::int=206,'a helper is not a lifting partner');
  update game.players set seconds='{}' where id='00000000-0000-4000-8000-000000000004';
  for i in 1..4 loop v:=pg_temp.beat(4,15,-101,-170,'spot',5,array['00000000-0000-4000-8000-000000000004','00000000-0000-4000-8000-000000000003']::uuid[]);end loop;
- perform pg_temp.want((v->>'xp')::int=57,'helping nobody pays only campus time');
- update game.players set seconds='{}',xp=xp-56 where id='00000000-0000-4000-8000-000000000005';
+ perform pg_temp.want((v->>'xp')::int=207,'helping nobody pays only campus time');
+ update game.players set seconds='{}',xp=xp-206 where id='00000000-0000-4000-8000-000000000005';
  for i in 1..4 loop perform pg_temp.beat(5,15,-100,-170,'weights');
  v:=pg_temp.beat(4,15,-101,-170,'spot',5,array['00000000-0000-4000-8000-000000000005']::uuid[]);end loop;
- perform pg_temp.want((v->>'xp')::int=58,'a partner below the gym level does not count');
- update game.players set xp=xp+56 where id='00000000-0000-4000-8000-000000000005';
+ perform pg_temp.want((v->>'xp')::int=208,'a partner below the gym level does not count');
+ update game.players set xp=xp+206 where id='00000000-0000-4000-8000-000000000005';
  for i in 1..5 loop
  perform pg_temp.beat(5,15,-36,-140,'basketball',5,array['00000000-0000-4000-8000-000000000004']::uuid[]);
  v:=pg_temp.beat(4,15,-38,-140,'basketball',5,array['00000000-0000-4000-8000-000000000005']::uuid[]);end loop;
- perform pg_temp.want((v->>'xp')::int=64 and (v->>'tokens')::int=5 and (v->>'points')::int=6,'basketball together pays half as much xp again');
+ perform pg_temp.want((v->>'xp')::int=214 and (v->>'tokens')::int=5 and (v->>'points')::int=6,'basketball together pays half as much xp again');
  update game.players set seconds='{}' where id in('00000000-0000-4000-8000-000000000004','00000000-0000-4000-8000-000000000005');
  for i in 1..5 loop
  perform pg_temp.beat(5,20,-80,-80,'cricket',5,array['00000000-0000-4000-8000-000000000004']::uuid[]);
  v:=pg_temp.beat(4,15,-80,-98.1,'cricket',5,array['00000000-0000-4000-8000-000000000005']::uuid[]);end loop;
  perform pg_temp.want(exists(select 1 from game.ledger l where l.player=auth.uid() and l.ref='cricket+team'),'cricket partners a pitch apart are a team');
- update game.players set xp=xp-50 where id in('00000000-0000-4000-8000-000000000004','00000000-0000-4000-8000-000000000005');
+ update game.players set xp=xp-200 where id in('00000000-0000-4000-8000-000000000004','00000000-0000-4000-8000-000000000005');
 
  -- Canteen
  perform pg_temp.fails($q$select public.game_buy('chai')$q$,'Go to the canteen%');
@@ -143,6 +146,9 @@ begin
  perform pg_temp.fails($q$select public.game_buy('gold')$q$,'That is not on the menu');
 
  -- Chores
+ perform pg_temp.want(jsonb_array_length(v->'chores')=4 and (select count(distinct c->>'id') from jsonb_array_elements(v->'chores') c)=4,'the server picks four different chores');
+ update game.picks set chores='{pick-litter,sweep-corridor,check-lamps,pin-notices}' where player=auth.uid();
+ perform pg_temp.fails($q$select public.game_chore_start('water-plants')$q$,'That chore is not on your list%');
  perform pg_temp.fails($q$select public.game_chore_start('sweep-corridor')$q$,'Go to the right place%');
  perform pg_temp.fails($q$select public.game_chore('pick-litter')$q$,'Start the chore first');
  perform public.game_chore_start('pick-litter');
@@ -150,9 +156,53 @@ begin
  update game.players set chore_at=chore_at-interval '6 seconds' where id=auth.uid();
  v:=public.game_chore('pick-litter');
  perform pg_temp.want(v->'choresToday'->>'pick-litter'='1','a chore pays after the work is done');
- perform pg_temp.fails($q$select public.game_chore('pick-litter')$q$,'Start the chore first');
+ perform pg_temp.fails($q$select public.game_chore('pick-litter')$q$,'That chore is not on your list%');
+ update game.picks set done='{}' where player=auth.uid();
  update game.ledger set times=5 where kind='chore';
  perform pg_temp.fails($q$select public.game_chore_start('pick-litter')$q$,'You have done%');
+
+ -- Finishing the list brings a new one, and only chores with something left to earn
+ update game.picks set done='{sweep-corridor,check-lamps,pin-notices}' where player=auth.uid();
+ v:=public.game_me();
+ perform pg_temp.want((select count(*) from jsonb_array_elements(v->'chores') c where (c->>'done')::boolean)=3,'finished chores show as done');
+ update game.picks set done=chores where player=auth.uid();
+ v:=public.game_me();
+ perform pg_temp.want(jsonb_array_length(v->'chores')=4 and (v->'chores')::text !~ '(pick-litter|sweep-corridor|check-lamps|pin-notices)','a finished list is replaced by different chores');
+ update game.picks set chores='{pick-litter,sweep-corridor,check-lamps,pin-notices}',campus_day=campus_day-1 where player=auth.uid();
+ perform pg_temp.want((public.game_me()->'chores')::text !~ '(pick-litter|sweep-corridor|check-lamps|pin-notices)','a new campus day brings new chores');
+ update game.picks set chores='{sweep-corridor,check-lamps}',campus_day=campus_day-1 where player=auth.uid();
+ update game.players set chore='check-lamps',chore_at=clock_timestamp() where id=auth.uid();
+ perform pg_temp.want((public.game_me()->'chores')::text like '%check-lamps%','work under way stays on the list');
+ update game.players set chore=null where id=auth.uid();
+ perform pg_temp.act(5);
+ for i in 1..40 loop update game.picks set campus_day=campus_day-1 where player=auth.uid();
+ perform pg_temp.want((public.game_me()->'chores')::text !~ '(arrange-books|rack-weights|set-chairs)','no chore behind a locked door');end loop;
+ perform pg_temp.act(2);
+ update game.picks set chores='{sweep-corridor,check-lamps}',done='{}',campus_day=floor(extract(epoch from clock_timestamp())/900) where player=auth.uid();
+
+ -- Clothes
+ perform pg_temp.want(public.game_look('{"model":"meera","top":"#FF0000","bottom":"red;","x":1}')->'character'='{"model":"meera","top":"#ff0000"}','clothes keep only plain colours');
+
+ -- Remembrance board
+ perform pg_temp.want(public.game_leave_mark(E'  Batch\n of   2027 ','#FFAA00') @> '{"slot":0,"text":"Batch of 2027","color":"#ffaa00","mine":true,"model":"meera"}','a mark is saved');
+ perform pg_temp.fails($q$select public.game_leave_mark('again','#ffaa00')$q$,'You have already left%');
+ perform pg_temp.act(5);
+ perform pg_temp.fails($q$select public.game_leave_mark(' ','#ffaa00')$q$,'Write 1 to 60%');
+ perform pg_temp.fails(format('select public.game_leave_mark(%L,''#ffaa00'')',repeat('a',61)),'Write 1 to 60%');
+ perform pg_temp.fails($q$select public.game_leave_mark('hi','red')$q$,'Choose a colour');
+ perform pg_temp.fails($q$select public.game_leave_mark('F u c k','#ffaa00')$q$,'Keep it kind%');
+ perform pg_temp.fails($q$select public.game_leave_mark('chutiya gandu','#ffaa00')$q$,'Keep it kind%');
+ perform pg_temp.fails(format('select public.game_leave_mark(%L,''#ffaa00'')',chr(12644)||chr(10240)),'Write %');
+ perform pg_temp.fails($q$select public.game_admin_mark(0,false)$q$,'Admins only');
+ perform pg_temp.want((public.game_leave_mark('Hello','#112233')->>'slot')::int=1 and jsonb_array_length(public.game_marks())=2,'each player gets the next place');
+ insert into game.admins values('00000000-0000-4000-8000-000000000004');perform pg_temp.act(4);
+ perform public.game_admin_mark(0,false);
+ perform pg_temp.want(jsonb_array_length(public.game_marks())=2,'an admin still sees a hidden mark');
+ perform pg_temp.act(5);perform pg_temp.want(jsonb_array_length(public.game_marks())=1,'a hidden mark is gone for others');
+ perform pg_temp.act(2);perform pg_temp.fails($q$select public.game_leave_mark('again','#ffaa00')$q$,'You have already left%');
+ perform pg_temp.act(4);perform public.game_admin_mark(0,true);
+ delete from game.admins where id=auth.uid();delete from game.admin_log;delete from game.marks;
+ perform pg_temp.act(2);
 
  -- Instant jumps
  perform public.game_beat(30,-30,null,5);

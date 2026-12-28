@@ -14,10 +14,16 @@ type Tab = 'posts' | 'posters' | 'reports' | 'players'
 export default function Dashboard() {
   const [desk, set] = useState<Desk>(),
     [error, fail] = useState(''),
+    [todo, count] = useState({ players: 0, drawings: 0 }),
     [tab, turn] = useState<Tab>('posts')
   const load = useCallback(async () => {
     try {
-      set(await call<Desk>('desk'))
+      const got = await call<Desk>('desk')
+      set(got)
+      if (got.admin) {
+        const all = await call<AdminData>('admin')
+        count({ players: all.players.filter((p) => p.status === 'pending').length, drawings: all.graffiti.length })
+      }
       fail('')
     } catch (e) {
       const text = (e as Error).message
@@ -50,11 +56,21 @@ export default function Dashboard() {
     ['posts', 'Events and notices' + (desk?.admin && waiting ? ' (' + waiting + ' to approve)' : '')],
     ['posters', 'Clubs and posting'],
     ['reports', 'Reported people' + (desk?.reports.length ? ' (' + desk.reports.length + ')' : '')],
-    ['players', 'Players and graffiti'],
+    [
+      'players',
+      'Players and graffiti' +
+        (todo.players ? ' (' + todo.players + ' to let in)' : '') +
+        (todo.drawings ? ' (' + todo.drawings + ' reported)' : ''),
+    ],
   ]
   return (
     <main className={css.page}>
-      <h1>Campus dashboard</h1>
+      <div className={hub.head}>
+        <h1>Campus dashboard</h1>
+        <a href="/play" style={{ color: '#f0c97d' }}>
+          Back to the game
+        </a>
+      </div>
       {error && (
         <p className={css.warn} role="alert">
           {error}
