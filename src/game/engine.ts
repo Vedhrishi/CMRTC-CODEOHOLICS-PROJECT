@@ -8,8 +8,11 @@ import type { Greet, Live, LiveEvent, LiveState, Peer } from './live'
 import { Voice, type VoiceMessage } from './voice'
 import { canvasTexture, shrink, sign, makeMaterials, type Materials } from './materials'
 import { People, Person, type Anim } from './people'
+import { MarkWall } from './garden'
+import { sameLook, tidyLook, type Look } from './looks'
+import type { Mark } from './client'
 import { DELAY, Track } from './track'
-import { towerDoor, hall, hallFloor, rowAt, ROWS, seatsAt, benchSeats, chores, edge, floorAt, foods, frontD, frontK, gym, heightAt, inside, noticeBoards, library, paintWalls, people, pitch, placeAt, places, wings, PLINTH, court, gallery, tap, liftAt, goal, STOREY, roundOf, type ChoreId, type PlaceId } from './plan'
+import { classDoors, markWalls, MARKS, towerDoor, hall, hallFloor, rowAt, ROWS, seatsAt, benchSeats, chores, edge, floorAt, foods, frontD, frontK, gym, heightAt, inside, noticeBoards, library, paintWalls, people, pitch, placeAt, places, wings, PLINTH, court, gallery, tap, liftAt, goal, STOREY, roundOf, type ChoreId, type PlaceId } from './plan'
 import type { Backend, Player } from './practice'
 import type { News } from './social'
 import { Sound } from './sound'
@@ -38,13 +41,13 @@ export const moves: { id: Anim; name: string; ms: number }[] = [
   { id: 'wave', name: 'Wave', ms: 2700 }, { id: 'clap', name: 'Clap', ms: 5000 }, { id: 'cheer', name: 'Cheer', ms: 4800 },
   { id: 'dance', name: 'Dance', ms: 15500 }, { id: 'laugh', name: 'Laugh', ms: 5600 }, { id: 'stretch', name: 'Stretch', ms: 6300 },
 ]
-export type Panel = 'voice' | 'menu' | 'lift' | 'person' | 'club' | 'moves' | 'food' | 'jobs' | 'board' | 'help' | 'news' | 'people' | 'chat' | 'water' | null
+export type Panel = 'voice' | 'menu' | 'lift' | 'person' | 'club' | 'moves' | 'food' | 'jobs' | 'board' | 'help' | 'news' | 'people' | 'chat' | 'water' | 'look' | 'mark' | null
 export type Notice = { title: string; by: string; when?: string }
 export type Ui = {
   phase: Phase; progress: number; me: Player | null; place: string; clock: string; night: boolean
   prompt: { key: string; text: string; hold: number } | null; near: string
   toast: string; sport: SportHud | null; job: { name: string; done: number; total: number } | null
-  panel: Panel; paint: { wall: string; name: string; color: string; size: number; strokes: number } | null
+  entering: string; panel: Panel; paint: { wall: string; name: string; color: string; size: number; strokes: number } | null
   players: number; fps: number; scale: number; locked: boolean; model: string; chat: { from: string; text: string }[]; practice: boolean; sound: boolean; looked: boolean; unread: number; asks: number; live: { title: string; place: string } | null
 }
 export type Options = {
@@ -71,7 +74,7 @@ const QUALITY = [
 ]
 
 export class Game {
-  ui: Ui = { phase: 'loading', progress: 0, me: null, place: 'Campus', clock: '', night: false, prompt: null, near: '', toast: '', sport: null, job: null, panel: null, paint: null, players: 1, fps: 60, scale: 1, locked: false, model: 'arjun', chat: [], practice: false, sound: true, looked: false, unread: 0, asks: 0, live: null }
+  ui: Ui = { phase: 'loading', progress: 0, me: null, place: 'Campus', clock: '', night: false, prompt: null, near: '', toast: '', entering: '', sport: null, job: null, panel: null, paint: null, players: 1, fps: 60, scale: 1, locked: false, model: 'arjun', chat: [], practice: false, sound: true, looked: false, unread: 0, asks: 0, live: null }
   pos = new THREE.Vector3(0, 0, -4)
   yaw = Math.PI
   hourOverride?: number
@@ -199,7 +202,8 @@ export class Game {
     this.hit = new Colliders(this.campus.boxes)
     for (const w of wings) for (let f = 0; f < 5; f++) this.doorsTo(w.id, f, 0)
     this.liftDoors.frustumCulled = false; this.scene.add(this.liftDoors)
-    this.scene.add(leakingTap(this.mats), this.campus.group, this.walls.group, this.jobMarks, this.flags)
+    this.leaves.frustumCulled = false; classDoors.forEach((_, k) => this.swingDoor(k, 0))
+    this.scene.add(this.markWall.group, this.leaves, leakingTap(this.mats), this.campus.group, this.walls.group, this.jobMarks, this.flags)
     this.day = new DayNight(this.renderer, this.scene, this.mats, this.campus.lamps, this.lite ? 2 : 5)
     this.set({ progress: 0.25 })
     this.flora = new Flora(this.campus.trees)
@@ -428,7 +432,7 @@ export class Game {
   }
   async dress(model: string) {
     this.set({ model })
-    const p = await this.people.make(model)
+    const p = await this.people.make(model, { ...this.style, model })
     if (this.ui.model !== model || this.dead) return
     this.hero?.dispose()
     this.hero = p
@@ -442,7 +446,10 @@ export class Game {
   }
   private async play(me: Player) {
     const model = modelOf(me.character)
+    this.style = tidyLook(me.character)
     if (!this.hero || this.ui.model !== model) await this.dress(model)
+    else await this.people.wear(this.hero, this.style)
+    void this.readMarks()
     this.floor = 0; this.pos.set(0, 0, -4); this.yaw = this.look.yaw = Math.PI
     this.set({ phase: 'play', panel: this.ui.practice || me.points < 1 ? 'help' : null })
     this.connect(me)
@@ -511,11 +518,16 @@ export class Game {
       seen.add(p.id)
       const o = this.peers.get(p.id)
       const spot = { t: p.t, x: p.x, y: clamp(p.y, -5, 30), z: p.z, yaw: p.yaw, moving: p.anim === 'walk' || p.anim === 'run' }
-      if (o) { o.peer = p; o.track.push(spot); continue }
+      if (o && modelOf(o.peer.character) === modelOf(p.character)) {
+        // Someone changed their clothes
+        if (o.person && !sameLook(o.peer.character, p.character)) void this.people.wear(o.person, p.character as Look)
+        o.peer = p; o.track.push(spot); continue
+      }
+      if (o) { o.person?.dispose(); o.bar?.removeFromParent() }
       const slot = { peer: p, track: new Track() } as Other
       slot.track.push(spot)
       this.peers.set(p.id, slot)
-      void this.people.make(modelOf(p.character)).then((person) => {
+      void this.people.make(modelOf(p.character), slot.peer.character as Look).then((person) => {
         if (this.peers.get(p.id) !== slot) return
         slot.pos = new THREE.Vector3(p.x, p.y, p.z); slot.yaw = p.yaw; slot.phase = 0; slot.tag = tag(String(p.name).slice(0, 24))
         person.root.add(slot.tag); person.root.position.copy(slot.pos); this.scene.add(person.root); slot.person = person
@@ -597,6 +609,7 @@ export class Game {
     if (this.water?.ui.invite && !this.ui.panel && (k === 'KeyY' || k === 'KeyX')) return this.water.answer(k === 'KeyY')
     if (k === 'Tab') return this.open(this.ui.panel === 'board' ? null : 'board')
     if (k === 'KeyJ') return this.open(this.ui.panel === 'jobs' ? null : 'jobs')
+    if (k === 'KeyL') return this.ui.panel === 'look' ? void (this.tryLook(tidyLook(this.ui.me?.character)), this.open(null)) : this.open('look')
     if (k === 'KeyN') return this.open(this.ui.panel === 'news' ? null : 'news')
     if (k === 'KeyP') return this.showPeople()
     if (k === 'KeyT' || k === 'Enter') return this.open('chat')
@@ -723,6 +736,70 @@ export class Game {
     if (back > 2.4) this.ride = undefined
     return speed
   }
+  // ---------------------------------------------------------------- Classroom doors
+  private entering?: { t: number; door: (typeof classDoors)[number]; inward: boolean }
+  private leaves = new THREE.InstancedMesh(new THREE.BoxGeometry(0.05, 2.26, 0.64).translate(0, 0, 0.32), new THREE.MeshStandardMaterial({ color: 0x6a3b2a, roughness: 0.5 }), classDoors.length * 2)
+  private swingDoor(k: number, open: number) {
+    const d = classDoors[k], m = new THREE.Matrix4(), turnBy = new THREE.Matrix4()
+    for (const s of [0, 1]) {
+      // Each leaf hangs on its own post and swings into the room
+      const side = s ? 1 : -1
+      m.makeTranslation(d.x, 1.14, d.z + side * 0.65).multiply(turnBy.makeRotationY((s ? Math.PI : 0) - side * open * 1.7))
+      this.leaves.setMatrixAt(k * 2 + s, m)
+    }
+    this.leaves.instanceMatrix.needsUpdate = true
+  }
+  enterClass(k: number, inward: boolean) {
+    if (this.entering || this.activity || this.seated) return
+    const door = classDoors[k]
+    this.entering = { t: 0, door, inward }
+    this.emote = null; this.vel.set(0, 0, 0); this.sound.ding()
+    this.set({ entering: inward ? door.name : 'Corridor' })
+  }
+  private walkIn(dt: number) {
+    const e = this.entering!, k = classDoors.indexOf(e.door), ss = THREE.MathUtils.smoothstep
+    e.t += dt; this.inputs = Math.max(this.inputs, 1)
+    const go = ss(e.t, 0.5, 2.1), from = e.door.x + (e.inward ? 1.15 : -1.3), to = e.door.x + (e.inward ? -2.3 : 1.25), x = from + (to - from) * go
+    const speed = Math.abs(x - this.pos.x) / Math.max(dt, 0.001), yaw = e.inward ? -Math.PI / 2 : Math.PI / 2
+    this.pos.set(x, 0, e.door.z); this.yaw = this.look.yaw = yaw; this.look.pitch = -0.08
+    this.swingDoor(k, ss(e.t, 0, 0.55) - ss(e.t, 2.05, 2.6))
+    if (e.t > 2.7) {
+      // Inside, turn to the board. Outside, stay facing the way out
+      if (e.inward) { const block = places.find((p) => p.id === e.door.block)!.rect; this.yaw = this.look.yaw = e.door.z > (block[2] + block[3]) / 2 ? 0 : Math.PI; this.cam = 1.4 }
+      this.entering = undefined; this.swingDoor(k, 0); this.set({ entering: '' }) }
+    return speed
+  }
+
+  // ---------------------------------------------------------------- Remembrance garden
+  private markWall = new MarkWall()
+  private marksAt = 0
+  marks: Mark[] = []
+  private async readMarks() {
+    this.marksAt = performance.now() + 30000
+    try { this.marks = await this.opt.backend.marks(); this.markWall.show(this.marks) } catch { this.marksAt = performance.now() + 8000 }
+  }
+  async leaveMark(text: string, color: string) {
+    await this.opt.backend.leaveMark({ text, color })
+    await this.readMarks()
+    this.open(null)
+    this.say('Your name is on the wall now. It stays for good', 6000)
+  }
+
+  // ---------------------------------------------------------------- Changing how you look
+  private style: Look = {}
+  /** Tries a look on without saving it. */
+  async tryLook(look: Look) {
+    this.style = look
+    const model = modelOf(look)
+    if (!this.hero || this.hero.id !== model) await this.dress(model)
+    else await this.people.wear(this.hero, look)
+  }
+  async saveLook(look: Look) {
+    const me = await this.opt.backend.setLook(look as never)
+    this.take(me)
+    await this.tryLook(me.character as Look)
+    this.open(null)
+  }
   private liftDoors = new THREE.InstancedMesh(new THREE.BoxGeometry(0.66, 2.16, 0.03), new THREE.MeshStandardMaterial({ color: 0xb9c0c6, metalness: 0.8, roughness: 0.35 }), 30)
   private doorsTo(block: string, floor: number, open: number) {
     const w = wings.findIndex((q) => q.id === block), l = liftAt(block)!, m = new THREE.Matrix4()
@@ -763,7 +840,7 @@ export class Game {
   // ---------------------------------------------------------------- Things to do
   private acts(): Act[] {
     const a: Act[] = [], me = this.ui.me
-    if (!me || this.activity || this.seated || this.ride) return a
+    if (!me || this.activity || this.seated || this.ride || this.entering) return a
     const g = gallery(this.here.id)
     if (g) {
       if (this.floor < 4) a.push({ x: g.up[0], z: g.up[1], r: 1.7, text: `Take the stairs up to floor ${this.floor + 1}`, run: () => this.climb(1) })
@@ -776,6 +853,11 @@ export class Game {
       const need = places.find((p) => p.id === id)!
       if (me.level < need.level) a.push({ x, z, r: 3, text: `The ${id} opens at level ${need.level}. You are level ${me.level}`, run: () => this.say('Do chores, sport and classes to level up'), blocked: true })
     }
+    for (const [k, d] of classDoors.entries()) {
+      a.push({ x: d.x + 1.15, z: d.z, r: 1.3, text: `Enter ${d.name}`, run: () => this.enterClass(k, true) })
+      a.push({ x: d.x - 1.3, z: d.z, r: 1.3, text: 'Leave the classroom', run: () => this.enterClass(k, false) })
+    }
+    if (!this.marks.some((m) => m.mine)) for (const w of markWalls) { const long = w.ry === 0, mid = w.panels * MARKS.panel / 2; a.push({ x: long ? w.x + mid : w.x - 2, z: long ? w.z + 2 : w.z + mid, r: mid, text: 'Leave your name on the wall', run: () => this.open('mark') }) }
     for (const s of stalls) a.push({ x: s.stand[0], z: s.stand[1], r: 1.7, text: `Visit ${s.name}`, run: () => this.visit(s.club) })
     a.push({ x: court.x, z: court.z, r: 11, text: 'Play basketball', run: () => this.start('basketball') })
     a.push({ x: pitch.x, z: pitch.z, r: 13, text: 'Play cricket', run: () => this.start('cricket') })
@@ -1055,6 +1137,7 @@ export class Game {
       if (now > this.newsAt) void this.readNews()
       if (now - this.lastBeat > 11000 || (at.id !== this.lastPlace && now - this.lastBeat > 1500)) { this.lastPlace = at.id; void this.pulse() }
       this.send(now)
+      if (now > this.marksAt && at.id === 'garden') void this.readMarks()
       for (const [w, due] of this.paintDue) if (now > due) { this.paintDue.delete(w); void this.fetchWall(w) }
       // One wall every 15 seconds, in turn, in case the news of a drawing got lost
       if (now > this.wallAt) { this.wallAt = now + 15000; const next = paintWalls.map((w) => w.id).sort((a, b) => (this.walled.get(a) ?? 0) - (this.walled.get(b) ?? 0))[0]; void this.fetchWall(next) }
@@ -1100,7 +1183,7 @@ export class Game {
   }
   private move(dt: number) {
     const k = this.keys, wish = new THREE.Vector3()
-    const locked = !!this.ride || !!this.beat || !!this.seated || this.activity === 'cricket' || !!this.ui.panel || !!this.ui.paint || !!this.emote || (this.activity === 'basketball' && this.hoop.charging)
+    const locked = !!this.entering || !!this.ride || !!this.beat || !!this.seated || this.activity === 'cricket' || !!this.ui.panel || !!this.ui.paint || !!this.emote || (this.activity === 'basketball' && this.hoop.charging)
     if (this.emote && (performance.now() > this.emote.until || ['KeyW', 'KeyA', 'KeyS', 'KeyD'].some((q) => k.has(q)) || Math.hypot(this.stick.x, this.stick.y) > 0.3)) this.emote = null
     if (!this.emote) this.meeting = undefined
     if (this.seated && ['KeyW', 'KeyA', 'KeyS', 'KeyD'].some((q) => k.has(q))) this.leave()
@@ -1126,6 +1209,7 @@ export class Game {
       if (mate.other && performance.now() > mate.start + 1200 && (mate.other.peer.anim === 'walk' || mate.other.peer.anim === 'run')) this.emote = null
     }
     if (this.ride) rode = this.riding(dt)
+    else if (this.entering) rode = this.walkIn(dt)
     else if (this.beat) this.pos.copy(this.beat.at)
     else if (this.seated) this.pos.copy(this.seated.at)
     else {
@@ -1146,7 +1230,7 @@ export class Game {
       else this.pos.y += (g - this.pos.y) * Math.min(1, dt * 14)
       if (this.activity && this.activity !== 'badminton' && this.activity !== 'cricket') { const f = this.activity === 'football'; if (Math.hypot(this.pos.x - (f ? goal.x : court.x), this.pos.z - (f ? goal.spot : court.z)) > (f ? 28 : 19)) this.leave() }
     }
-    if (this.ride) this.vel.set(0, 0, 0)
+    if (this.ride || this.entering) this.vel.set(0, 0, 0)
     else if (mate) { const p = mate.act ? mate.to : mate.who.root.position; this.yaw += turn(this.yaw, Math.atan2(p.x - this.pos.x, p.z - this.pos.z)) * Math.min(1, dt * 9) }
     else if (this.beat) this.yaw = this.beat.yaw
     else if (this.seated) this.yaw = this.seated.yaw
@@ -1364,8 +1448,17 @@ export class Game {
       c.position.set(l.x + 0.55, y + 1.75, l.z + 3); c.lookAt(l.x - 0.05, y + 1.15, l.z - 0.4); this.cam = 2.4
       return
     }
-    const room = this.indoors(this.here.id), y = this.look.yaw, pitchA = this.look.pitch
+    if (this.entering) {
+      // Waits on the far side and watches the doors open
+      const d = this.entering.door, inward = this.entering.inward
+      c.position.set(d.x + (inward ? -3.5 : 2.9), 1.75, d.z + 1.05); c.lookAt(d.x + (inward ? 0.2 : -0.2), 1.1, d.z)
+      if (this.hero) this.hero.root.visible = true
+      return
+    }
+    const y = this.look.yaw, pitchA = this.look.pitch, room = this.indoors(this.here.id)
     let dist = room ? Math.min(this.look.dist, 2.5) : this.look.dist, side = 0.42, up = 1.55
+    // Facing the player while they choose clothes, standing to the left of the panel
+    if (this.ui.panel === 'look') { this.look.yaw = this.yaw + Math.PI; this.look.pitch = -0.1; dist = 2.6; side = c.aspect > 1 ? 0.75 : 0; up = c.aspect > 1 ? 1.2 : 0.75 }
     if (this.activity === 'cricket') { dist = 3.1; side = this.bat.role === 'bat' ? 0.55 : 0.5; up = 1.75 }
     if (this.activity === 'badminton') { dist = 4.4; side = 0; up = 2.1 }
     if (this.seated || this.beat?.anim === 'sit') up = 1.15
