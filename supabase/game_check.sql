@@ -209,6 +209,9 @@ begin
  perform pg_temp.act(2);perform pg_temp.fails($q$select public.game_leave_mark('again','#ffaa00')$q$,'You have already left%');
  perform pg_temp.act(4);perform public.game_admin_mark(0,true);
  delete from game.admins where id=auth.uid();delete from game.admin_log;delete from game.marks;
+ insert into game.marks(slot,player,text,color) values(259,'00000000-0000-4000-8000-000000000002','last plate','#112233');
+ perform pg_temp.act(4);perform pg_temp.fails($q$select public.game_leave_mark('one more','#112233')$q$,'The garden wall is full');
+ delete from game.marks;
  perform pg_temp.act(2);
 
  -- Instant jumps
