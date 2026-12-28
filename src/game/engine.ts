@@ -7,6 +7,7 @@ import { Colliders } from './kit'
 import type { Greet, Live, LiveEvent, LiveState, Peer } from './live'
 import { canvasTexture, sign, makeMaterials, type Materials } from './materials'
 import { People, Person, type Anim } from './people'
+import { DELAY, Track } from './track'
 import { benchSeats, chores, edge, floorAt, foods, frontD, frontK, gym, heightAt, inside, noticeBoards, library, paintWalls, people, pitch, placeAt, places, wings, PLINTH, court, gallery, liftAt, goal, STOREY, type ChoreId, type PlaceId } from './plan'
 import type { Backend, Player } from './practice'
 import type { News } from './social'
@@ -47,7 +48,7 @@ export type Options = {
 }
 type Act = { x: number; z: number; r: number; text: string; hold?: number; run: () => void; blocked?: boolean }
 type Beat = { activity: Activity; title: string; verb: string; help: string; tempo: number; anim: Anim; at: THREE.Vector3; yaw: number; count: number; value: number; dir: number; pulse: number; pace: number; partner?: string }
-type Other = { person: Person; peer: Peer; pos: THREE.Vector3; yaw: number; bar?: THREE.Object3D; tag: THREE.Sprite; phase: number }
+type Other = { person: Person; peer: Peer; track: Track; pos: THREE.Vector3; yaw: number; bar?: THREE.Object3D; tag: THREE.Sprite; phase: number }
 
 const known = new Set<string>(people.map((p) => p.id))
 export const modelOf = (c: { model?: unknown } | null | undefined) => (typeof c?.model === 'string' && known.has(c.model) ? c.model : 'arjun')
@@ -177,7 +178,6 @@ export class Game {
     this.resize()
     this.due = performance.now()
     this.loop(this.due)
-    void Promise.all(paintWalls.map((w) => this.opt.backend.graffiti(w.id as never).then((d) => this.walls.show(w.id, d)))).catch(() => {})
   }
   private terrain(tl: THREE.TextureLoader) {
     const t = (n: string, srgb: boolean) => { const x = tl.load(`${this.opt.base}tex/${n}.webp`); x.wrapS = x.wrapT = THREE.RepeatWrapping; x.anisotropy = 8; if (srgb) x.colorSpace = THREE.SRGBColorSpace; return x }
@@ -376,6 +376,8 @@ export class Game {
     this.set({ phase: 'play', panel: this.ui.practice || me.points < 1 ? 'help' : null })
     this.connect(me)
     void this.pulse()
+    // Only players can load these, so not before this point
+    for (const w of paintWalls) void this.opt.backend.graffiti(w.id as never).then((d) => this.walls.show(w.id, d)).catch(() => {})
   }
   private connect(me: Player) {
     if (this.live || !this.opt.live) return
@@ -414,8 +416,10 @@ export class Game {
       if (![p.x, p.y, p.z, p.yaw].every(Number.isFinite)) continue
       seen.add(p.id)
       const o = this.peers.get(p.id)
-      if (o) { o.peer = p; continue }
-      const slot = { peer: p } as Other
+      const spot = { t: p.t, x: p.x, y: clamp(p.y, -5, 30), z: p.z, yaw: p.yaw, moving: p.anim === 'walk' || p.anim === 'run' }
+      if (o) { o.peer = p; o.track.push(spot); continue }
+      const slot = { peer: p, track: new Track() } as Other
+      slot.track.push(spot)
       this.peers.set(p.id, slot)
       void this.people.make(modelOf(p.character)).then((person) => {
         if (this.peers.get(p.id) !== slot) return
@@ -1086,12 +1090,13 @@ export class Game {
     }
   }
   private others(dt: number) {
+    const when = performance.now() - DELAY
     for (const o of this.peers.values()) {
       if (!o.person) continue
-      const p = o.peer, was = o.pos.clone(), y = clamp(p.y, -5, 30), to = new THREE.Vector3(p.x, y, p.z)
+      const p = o.peer, was = o.pos.clone(), spot = o.track.at(when), to = new THREE.Vector3(spot.x, spot.y, spot.z)
       if (o.pos.distanceTo(to) > 12) o.pos.copy(to)
-      else o.pos.lerp(to, 1 - Math.exp(-dt * 7))
-      o.yaw += turn(o.yaw, p.yaw) * Math.min(1, dt * 9)
+      else o.pos.lerp(to, 1 - Math.exp(-dt * 8))
+      o.yaw += turn(o.yaw, spot.yaw) * Math.min(1, dt * 12)
       const speed = Math.hypot(o.pos.x - was.x, o.pos.z - was.z) / Math.max(dt, 0.001), r = o.person.root
       r.position.copy(o.pos); r.rotation.y = o.yaw
       o.phase += dt
@@ -1108,10 +1113,10 @@ export class Game {
   private send(now: number) {
     if (!this.live || !this.hero) return
     const speed = this.vel.length(), moving = speed > 0.2
-    if (now - this.lastSend < (moving || this.air ? 250 : 2500) && !(this.sent !== this.hero.anim)) return
-    if (now - this.lastSend < 200) return
-    this.lastSend = now; this.sent = this.hero.anim
     const a = this.hero.anim, anim: LiveState['anim'] = this.air ? 'jump' : moving ? (speed > 2.6 ? 'run' : 'walk') : a === 'work' ? 'sweep' : a === 'bat' || a === 'swing' || a === 'throw' ? 'throw' : SHOWN.has(a) ? (a as LiveState['anim']) : 'idle'
+    // Starting, stopping and new moves go out at once, so nobody is seen gliding on
+    if (now - this.lastSend < (this.sent !== anim ? 200 : moving || this.air ? 250 : 2500)) return
+    this.lastSend = now; this.sent = anim
     const r = (v: number) => Math.round(v * 100) / 100
     this.live.send({ x: r(this.pos.x), y: r(this.pos.y), z: r(this.pos.z), yaw: r(this.yaw), anim, activity: this.activity })
   }

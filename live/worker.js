@@ -3,7 +3,7 @@
 // Supabase confirms who each player is, so this needs no secret key.
 import { DurableObject } from 'cloudflare:workers'
 
-const TICK = 200 // everyone's movement goes out together, five times a second
+const TICK = 100 // everyone's movement goes out together, ten times a second
 const FULL = 60
 const WAITING = 100 // connections that have not finished signing in
 const SPEED = 12 // metres a second; sprinting is 7.5
@@ -165,7 +165,8 @@ export class Campus extends DurableObject {
         if (!p.shown) join.push(card(p))
         p.shown = true
         p.dirty = false
-        s.push([p.id, ...p.state])
+        // How old it is lets the game draw an even walk from uneven updates
+        s.push([p.id, ...p.state, now - p.at])
       }
       if (now - p.checked > 60000) {
         p.checked = now

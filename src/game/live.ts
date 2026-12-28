@@ -1,5 +1,6 @@
 import { cloud } from '../client'
 import type { Activity, Character, Wall } from './client'
+import { Clock } from './track'
 
 export type Anim = 'idle' | 'walk' | 'run' | 'jump' | 'wave' | 'sit' | 'lift' | 'sweep' | 'throw' | 'clap' | 'cheer' | 'dance' | 'laugh' | 'stretch' | 'talk' | 'shake' | 'five' | 'bump'
 /** Things two people do together. */
@@ -12,6 +13,7 @@ export type LiveState = {
   anim: Anim
   activity: Activity | null
 }
+/** t is when they were there, on this browser's clock (performance.now) */
 export type Peer = LiveState & { id: string; name: string; character: Character; t: number }
 export type LiveEvent =
   | { type: 'ball'; sport: string; x: number; y: number; z: number; vx: number; vy: number; vz: number }
@@ -25,8 +27,9 @@ type Batch = {
   t: number
   join?: { id: string; name: string; character: Character }[]
   left?: string[]
-  s?: [string, number, number, number, number, Anim, Activity | null][]
+  s?: [string, number, number, number, number, Anim, Activity | null, number?][]
 }
+const HOLD = 6000 // a short break in the connection should not empty the campus
 const GAP = 250 // four updates a second keeps 40 players inside the free daily allowance
 
 /** Joins the shared campus. Without NEXT_PUBLIC_LIVE_URL the player is simply alone. */
@@ -44,7 +47,9 @@ export function joinLive({
   const auth = cloud.auth
   const people = new Map<string, { name: string; character: Character }>()
   const peers = new Map<string, Peer>()
+  let clock = new Clock()
   let socket: WebSocket | undefined,
+    empty: ReturnType<typeof setTimeout> | undefined,
     ready = false,
     done = false,
     opening = false,
@@ -68,6 +73,11 @@ export function joinLive({
     if (m.k === 'ready') {
       ready = true
       tries = 0
+      // The room now sends everyone again, so whoever left meanwhile is dropped
+      clearTimeout(empty)
+      clock = new Clock()
+      people.clear()
+      peers.clear()
     } else if (m.k === 'event') {
       if (m.event.from !== me.id) onEvent(m.event)
     } else if (m.k === 'peers') {
@@ -76,10 +86,11 @@ export function joinLive({
         peers.delete(id)
       }
       for (const p of m.join || []) people.set(p.id, p)
-      for (const [id, x, y, z, yaw, anim, activity] of m.s || []) {
+      const t = clock.local(m.t, performance.now())
+      for (const [id, x, y, z, yaw, anim, activity, age = 0] of m.s || []) {
         const who = people.get(id)
         if (who && id !== me.id)
-          peers.set(id, { id, name: who.name, character: who.character, x, y, z, yaw, anim, activity, t: m.t })
+          peers.set(id, { id, name: who.name, character: who.character, x, y, z, yaw, anim, activity, t: t - age })
       }
       onPeers([...peers.values()])
     }
@@ -104,9 +115,14 @@ export function joinLive({
     ws.onclose = (e) => {
       if (socket !== ws) return
       ready = false
-      people.clear()
-      peers.clear()
-      onPeers([])
+      const clear = () => {
+        people.clear()
+        peers.clear()
+        onPeers([])
+      }
+      clearTimeout(empty)
+      if (e.code === 4001 || e.code === 4002) clear()
+      else empty = setTimeout(clear, HOLD)
       // 4002: the same player opened another tab, which now has the connection.
       if (e.code === 4002) return
       // 4001: not allowed in right now. A kick ends by itself, so keep asking slowly.
@@ -129,6 +145,7 @@ export function joinLive({
       done = true
       clearTimeout(timer)
       clearTimeout(retry)
+      clearTimeout(empty)
       sub.unsubscribe()
       socket?.close(1000)
     },
