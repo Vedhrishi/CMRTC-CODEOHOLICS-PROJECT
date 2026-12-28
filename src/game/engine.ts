@@ -17,6 +17,7 @@ import { classDoors, markWalls, MARKS, towerDoor, hall, hallFloor, rowAt, ROWS, 
 import type { Backend, Player } from './practice'
 import type { News } from './social'
 import { Sound } from './sound'
+import { Nights, sinceMidnight } from './nights'
 import { clockText, DayNight, hourAt } from './sky'
 import { HOME, stalls } from './stalls'
 import { Badminton, Basketball, Cricket, Football, shuttleCourt, type BallMsg, type SportHud } from './sports'
@@ -86,6 +87,8 @@ export class Game {
   camera = new THREE.PerspectiveCamera(55, 1, 0.1, 5000)
   campus!: Campus
   day!: DayNight
+  nights!: Nights
+  private told = true
   walls = new Walls()
   /** What this player has opened on the map, and the secrets they found. */
   explore = new Explored()
@@ -203,14 +206,16 @@ export class Game {
     const v = process.env.NEXT_PUBLIC_GAME_FILES
     if (v) for (const m of [manager, THREE.DefaultLoadingManager]) m.setURLModifier((u) => (u.startsWith(this.opt.base) && !u.includes('?') ? `${u}?v=${v}` : u))
     this.mats = makeMaterials(this.opt.base, tl)
-    this.campus = buildCampus(this.mats, this.terrain(tl))
+    const land = this.terrain(tl)
+    this.campus = buildCampus(this.mats, land)
     this.boards()
     this.floods()
+    this.nights = new Nights(this.mats, land, this.campus.group, this.campus.lamps, this.campus.boxes, this.lite)
     this.hit = new Colliders(this.campus.boxes)
     for (const w of wings) for (let f = 0; f < 5; f++) this.doorsTo(w.id, f, 0)
     this.liftDoors.frustumCulled = false; this.scene.add(this.liftDoors)
     this.leaves.frustumCulled = false; classDoors.forEach((_, k) => this.swingDoor(k, 0))
-    this.scene.add(this.markWall.group, this.leaves, leakingTap(this.mats), this.campus.group, this.walls.group, this.jobMarks, this.flags)
+    this.scene.add(this.markWall.group, this.leaves, leakingTap(this.mats), this.campus.group, this.nights.group, this.walls.group, this.jobMarks, this.flags)
     this.day = new DayNight(this.renderer, this.scene, this.mats, this.campus.lamps, this.lite ? 2 : 5)
     this.set({ progress: 0.25 })
     this.flora = new Flora(this.campus.trees)
@@ -1184,6 +1189,11 @@ export class Game {
     const focus = phase === 'play' || phase === 'pick' ? (phase === 'play' ? this.pos : new THREE.Vector3(5, 0, -71)) : this.camera.position
     const at = this.here, room = phase === 'play' && this.indoors(at.id)
     this.day.update(dt, this.now(), focus, room, phase === 'play' ? this.hourOverride : this.hourOverride ?? (phase === 'pick' ? 9.2 : 16.9))
+    this.nights.frame(this.now(), this.day.hour, this.camera.position, this.renderer.domElement.height, this.day.fill, phase !== 'play' || this.hourOverride !== undefined, this.sound, room)
+    // A short word just before the crackers, once a night
+    const late = sinceMidnight(this.now()), soon = late > -9 && late < 0
+    if (soon && !this.told && phase === 'play') this.say('Midnight crackers are about to start. Look up over the ground.', 7000)
+    this.told = soon
     this.camera.updateMatrixWorld()
     this.frustum.setFromProjectionMatrix(this.whole.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse))
     this.flora.update(focus, QUALITY[this.tier].reach, this.frustum)

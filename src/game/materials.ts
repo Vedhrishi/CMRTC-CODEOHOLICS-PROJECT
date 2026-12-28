@@ -199,5 +199,7 @@ export function sign(text: string, w: number, h: number, o: { bg?: string; fg?: 
     if (o.sub) { c.font = `600 ${H * 0.2}px ${o.font ?? 'Georgia, serif'}`; c.fillText(o.sub, left + (W - left) / 2, H * 0.82) }
   })
   const mat = new THREE.MeshStandardMaterial({ map, roughness: 0.6, transparent: !o.bg, alphaTest: o.bg ? 0 : 0.3 })
+  // nights.ts lights these after 6 PM
+  if (o.glow) { mat.emissiveMap = map; mat.emissive.setHex(0xffffff); mat.emissiveIntensity = 0; mat.userData.afterDark = true }
   return new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat)
 }
