@@ -5,7 +5,7 @@ import type { Activity, Art, Character, Chore, Food } from './client'
 import { Flora, wind } from './flora'
 import { Colliders } from './kit'
 import type { Greet, Live, LiveEvent, LiveState, Peer } from './live'
-import { canvasTexture, makeMaterials, type Materials } from './materials'
+import { canvasTexture, sign, makeMaterials, type Materials } from './materials'
 import { People, Person, type Anim } from './people'
 import { benchSeats, chores, edge, floorAt, foods, frontD, frontK, gym, heightAt, inside, noticeBoards, library, paintWalls, people, pitch, placeAt, places, wings, PLINTH, court, gallery, liftAt, goal, STOREY, type ChoreId, type PlaceId } from './plan'
 import type { Backend, Player } from './practice'
@@ -238,6 +238,8 @@ export class Game {
       const t = canvasTexture(1024, 620, () => {}), face = new THREE.Mesh(new THREE.PlaneGeometry(2.18, 1.32), new THREE.MeshStandardMaterial({ map: t, roughness: 0.9 })), back = new THREE.Mesh(face.geometry, wood)
       face.position.set(0, 1.63, 0.03); back.position.set(0, 1.63, 0.02); back.rotation.y = Math.PI; face.receiveShadow = true
       g.add(face, back); g.position.set(x, floorAt(x, z), z); g.rotation.y = r; this.scene.add(g); this.boardFaces.push(t)
+      // The board beside Block B carries Vedhrishi's name
+      if (placeAt(x + 8, z).id === 'block-b') { box(wood, 1.9, 0.34, 0.06, 0, 0.71); const name = sign('Vedhrishi, CodeOHolics', 1.8, 0.26, { bg: '#d9b45a', fg: '#2a1c10', font: 'Barlow, Arial, sans-serif' }); name.position.set(0, 0.71, 0.04); g.add(name) }
       this.campus.boxes.push({ x0: x - 0.12, x1: x + 0.12, y0: 0, y1: 2.6, z0: z - 1.25, z1: z + 1.25 })
     }
     this.notices([])

@@ -1,6 +1,6 @@
 # Credits for the campus game files
 
-Game: Vedhrishi and the CodeOHolics Community.
+Game: the CodeOHolics Community.
 
 - People and movements: Microsoft Rocketbox Avatar Library, copyright (c) Microsoft Corporation, MIT licence. https://github.com/microsoft/Microsoft-Rocketbox
 - Trees and bushes: grown with ez-tree by Daniel Greenheck, MIT licence. https://github.com/dgreenheck/ez-tree

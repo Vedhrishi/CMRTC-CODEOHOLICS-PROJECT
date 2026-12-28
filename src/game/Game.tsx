@@ -80,7 +80,7 @@ function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Soc
             <button className={css.main} disabled={busy} onClick={enter}>{busy ? 'Opening…' : 'Enter campus'}</button>
           )}
           {error && <p className={css.warn}>{error}</p>}
-          <small>A student project by Vedhrishi and the CodeOHolics Community</small>
+          <small>A student project by the CodeOHolics Community</small>
         </div>
         {signing && <SignIn onDone={enter} />}
       </div>
