@@ -11,6 +11,8 @@ const sway = (mat: THREE.Material, amount: number, solid = false) => {
   mat.onBeforeCompile = (s) => {
     // Leaves and blades take the same light from both sides
     s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;')
+    // Leaves right in front of the camera thin out, so they never hide the player
+    s.fragmentShader = s.fragmentShader.replace('#include <alphatest_fragment>', '#include <alphatest_fragment>\n if (fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453) > smoothstep(2.8, 4.8, vViewPosition.z)) discard;')
     if (solid) s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb /= max(diffuseColor.a, .12); diffuseColor.a = min(1., diffuseColor.a * 1.2);')
     s.uniforms.wind = wind
     s.vertexShader = 'uniform float wind;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>

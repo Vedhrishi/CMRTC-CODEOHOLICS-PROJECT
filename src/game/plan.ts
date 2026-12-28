@@ -8,7 +8,7 @@ export type Rect = [xMin: number, xMax: number, zMin: number, zMax: number]
 export type PlaceId = 'campus' | 'block-a' | 'block-b' | 'block-c' | 'library' | 'gym' | 'canteen' | 'ground' | 'court'
 
 export const DAY_SECONDS = 900
-export const GROUND_Y = -0.7
+export const GROUND_Y = -1.92
 export const STOREY = 3.5
 
 export const edge: Rect = [-168, 66, -236, 0]
@@ -40,13 +40,21 @@ export const inside = (r: Rect, x: number, z: number, pad = 0) =>
   x >= r[0] - pad && x <= r[1] + pad && z >= r[2] - pad && z <= r[3] + pad
 export const placeAt = (x: number, z: number) => places.find((p) => inside(p.rect, x, z)) ?? places[places.length - 1]
 
-// The ground sits below the drive, reached by steps along its west side.
+// The ground lies a short flight below the drive. Steep steps line its west and south sides
+// (their height is a GUESS from the recording), and earth banks slope down on the others.
+export const STEPS = { n: 6, rise: -GROUND_Y / 6, run: 0.42, west: -14.4, south: -152.6, north: -16.6, east: -139.5 }
 const smooth = (t: number) => { const c = Math.min(1, Math.max(0, t)); return c * c * (3 - 2 * c) }
-export function heightAt(x: number, z: number) {
-  const inX = Math.min((-14.5 - x) / 2.4, (x + 144) / 3)
-  const inZ = Math.min((-12 - z) / 3, (z + 152.6) / 2.4)
-  return GROUND_Y * smooth(Math.min(inX, inZ))
+const tread = (into: number) => (into <= 0 ? 0 : Math.min(STEPS.n, Math.floor(into / STEPS.run) + 1) / STEPS.n)
+const across = STEPS.run * (STEPS.n - 1)
+/** How far down the ground is, from 0 at the drive to 1. soil gives the earth under the steps. */
+function depth(x: number, z: number, soil: boolean) {
+  const w = STEPS.west - x, s = z - STEPS.south, bank = (into: number) => (into > 0 ? 1 : 0)
+  const west = z > STEPS.north ? smooth(w / across) : soil ? bank(w) : tread(w)
+  const south = x < STEPS.east ? smooth(s / across) : soil ? bank(s) : tread(s)
+  return Math.min(west, south, smooth((-12 - z) / 4.6), smooth((x + 144) / 4.5))
 }
+export const heightAt = (x: number, z: number) => GROUND_Y * depth(x, z, false) || 0
+export const soilAt = (x: number, z: number) => GROUND_Y * depth(x, z, true)
 // Block D stands on a plinth with five black steps under its canopy.
 export const PLINTH = 0.75
 export const frontD = -159
@@ -104,6 +112,11 @@ export function gallery(id: string) {
   if (!w) return null
   const zc = (w.rect[2] + w.rect[3]) / 2
   return { x0: 27, x1: 49, z0: zc - 9, z1: zc + 9, up: [27.95, zc - 8], down: [27.95, zc + 8] } as const
+}
+/** Each block has one lift, on the gallery beside the stairs. Its doors face the courtyard. GUESS */
+export function liftAt(id: string) {
+  const w = wings.find((q) => q.id === id)
+  return w ? { x: 30, z: (w.rect[2] + w.rect[3]) / 2 - 9 } : null
 }
 /** Penalty practice at the north-west goal, shooting north. */
 export const goal = { x: -44, z: -24, w: 3.2, h: 2.1, spot: -34 }

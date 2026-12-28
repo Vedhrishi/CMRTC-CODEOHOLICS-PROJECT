@@ -1,7 +1,8 @@
 import * as THREE from 'three'
 import { Kit, type Axis, type Box, type Hole } from './kit'
 import { canvasTexture, sign, type Materials } from './materials'
-import { canteen, court, edge, frontD, frontK, ground, gym, heightAt, hostel, inside, library, pitch, PLINTH, shed, STOREY, wings, type Rect } from './plan'
+import { buildStalls } from './stalls'
+import { canteen, court, edge, frontD, frontK, ground, GROUND_Y, gym, heightAt, hostel, inside, liftAt, library, pitch, PLINTH, shed, soilAt, STEPS, STOREY, wings, type Rect } from './plan'
 
 export type Lamp = { x: number; y: number; z: number; color: number; power: number; always: boolean }
 export type Campus = {
@@ -141,15 +142,29 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
     // Courtyard: turf floor, open galleries on every floor
     k.zone = wing.id
     k.box('turf', cx0, cx1, 0, 0.03, cz0, cz1)
+    k.box('tile', cx0, cx1 + 2, 0, 0.02, cz0 - 2, cz0); k.box('tile', cx0, cx1 + 2, 0, 0.02, cz1, cz1 + 2); k.box('tile', cx1, cx1 + 2, 0, 0.02, cz0, cz1)
+    put(sign(main ? 'CODEOHOLICS CLUB' : 'CLUB STALLS', 3.6, 0.42, { bg: main ? '#12303c' : '#7a2226', font: 'Barlow, Arial, sans-serif' }), 24.9, 2.72, zc, -Math.PI / 2)
     for (const [axis, c, out, a0, a1] of [['z', cx0, 1, cz0, cz1], ['z', cx1, -1, cz0, cz1], ['x', cz0, 1, cx0, cx1], ['x', cz1, -1, cx0, cx1]] as [Axis, number, number, number, number][]) {
       const back = c - out * 2, open = axis === 'z' && c === cx0
-      if (!open) k.slab(axis, 'cream', a0 - 2, a1 + 2, 0, H, back, back - out * 0.1, true)
+      if (axis === 'x' && out > 0) {
+        // This side has the lift: a shaft with an opening on every floor
+        const l = liftAt(wing.id)!.x, holes = Array.from({ length: 5 }, (_, f) => ({ a0: l - 0.65, a1: l + 0.65, y0: f * STOREY, y1: f * STOREY + 2.15 }))
+        k.wall(axis, 'cream', a0 - 2, a1 + 2, 0, H, back, back - 0.1, holes); k.solid(a0 - 2, a1 + 2, 2.2, H, back - 0.1, back)
+        for (let f = 0; f < 5; f++) {
+          const y = f * STOREY
+          for (const s of [-1, 1]) { k.box('steel', l + s * 0.7 - 0.05, l + s * 0.7 + 0.05, y, y + 2.25, back, back + 0.04); k.box('steel', l + s * 0.72 - 0.02, l + s * 0.72 + 0.02, y, y + 2.3, back - 1.5, back - 0.1) }
+          k.box('steel', l - 0.75, l + 0.75, y + 2.15, y + 2.25, back, back + 0.04); k.box('steel', l - 0.72, l + 0.72, y, y + 2.3, back - 1.54, back - 1.5); k.box('granite', l - 0.72, l + 0.72, y - 0.05, y + 0.02, back - 1.5, back)
+          k.box('tube', l - 0.4, l + 0.4, y + 2.26, y + 2.3, back - 1.1, back - 0.5, false, true); k.box('steel', l + 0.85, l + 0.97, y + 1.05, y + 1.35, back, back + 0.02); k.box('lamp', l + 0.89, l + 0.93, y + 1.22, y + 1.26, back + 0.02, back + 0.03); k.box('tube', l + 0.89, l + 0.93, y + 1.13, y + 1.17, back + 0.02, back + 0.03)
+          put(sign(f ? `LIFT  FLOOR ${f}` : 'LIFT  GROUND', 1.4, 0.24, { bg: '#1d4f6b', font: 'Barlow, Arial, sans-serif' }), l, y + 2.42, back + 0.05, 0)
+        }
+        k.solid(l - 0.75, l + 0.75, 0, 2.2, back - 0.1, back)
+      } else if (!open) k.slab(axis, 'cream', a0 - 2, a1 + 2, 0, H, back, back - out * 0.1, true)
       else k.slab(axis, 'cream', a0 - 2, a1 + 2, STOREY, H, back, back - out * 0.1, true)
       for (let f = 0; f < 5; f++) {
         const y = f * STOREY
         if (f) { k.slab(axis, 'white', a0, a1, y - 0.3, y, c, back); k.slab(axis, f % 2 ? 'blue' : 'white', a0, a1, y, y + 1, c, c - out * 0.14); k.slab(axis, 'steel', a0, a1, y + 1.02, y + 1.07, c - out * 0.04, c - out * 0.1) }
         if (!(open && f === 0)) for (let a = a0 + 2.4; a < a1 - 1.5; a += 4.6) { k.slab(axis, 'maroonwood', a - 0.5, a + 0.5, y + 0.02, y + 2.15, back, back + out * 0.04); k.slab(axis, 'frame', a + 1.1, a + 2.7, y + 0.95, y + 2.15, back, back + out * 0.04) }
-        if (!open && f === 0) k.slab(axis, 'dado', a0 - 2, a1 + 2, 0, 1.15, back, back + out * 0.02)
+        if (!open && f === 0) k.wall(axis, 'dado', a0 - 2, a1 + 2, 0, 1.15, back, back + out * 0.02, axis === 'x' && out > 0 ? [{ a0: liftAt(wing.id)!.x - 0.75, a1: liftAt(wing.id)!.x + 0.75, y0: 0, y1: 1.15 }] : [], false)
       }
       for (let a = a0; a <= a1 + 0.01; a += (a1 - a0) / 4) k.slab(axis, 'blue', a - 0.2, a + 0.2, 0, H, c + out * 0.02, c - out * 0.4, true)
       k.slab(axis, 'white', a0, a1, H - 0.5, H + 0.35, c, c - out * 0.3)
@@ -264,12 +279,15 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
     trees.push({ kind: 'palm', x: 13, z: (a + b) / 2, s: 0.55, r: a })
   }
   for (const [a, b] of [[-62, -52], [-90, -80]]) { bed(5.2, 6.4, a, b); for (let z = a + 1; z < b; z += 1.8) trees.push({ kind: 'bush', x: 5.8, z, s: 0.5, r: z }) }
-  // Red terraces stepping down to the ground
-  for (let q = 0; q < 4; q++) {
-    const x1 = -14.4 - q * 0.62, y = -0.02 - q * 0.17
-    k.box('steps', x1 - 0.62, x1, y - 0.5, y, -120, -14); k.box('trim', x1 - 0.62, x1 - 0.54, y, y + 0.012, -120, -14)
-    k.box('steps', -140, -8, y - 0.5, y, -152.55 + q * 0.6, -151.95 + q * 0.6); k.box('trim', -140, -8, y, y + 0.012, -152.03 + q * 0.6, -151.95 + q * 0.6)
+  // Steep steps down to the ground: pale treads with red-brown fronts, on the drive side and in front of the library and gym
+  for (let q = 0; q < STEPS.n - 1; q++) {
+    const y = -(q + 1) * STEPS.rise, w = STEPS.west - q * STEPS.run, e = STEPS.south + q * STEPS.run, low = GROUND_Y - 0.3
+    k.box('steps', w - STEPS.run, w, low, y - 0.04, e, STEPS.north); k.box('concrete', w - STEPS.run - 0.03, w, y - 0.04, y, e, STEPS.north, false, true)
+    k.box('steps', STEPS.east, w, low, y - 0.04, e, e + STEPS.run); k.box('concrete', STEPS.east, w, y - 0.04, y, e, e + STEPS.run + 0.03, false, true)
   }
+  k.box('steps', STEPS.west, STEPS.west + 0.02, GROUND_Y, 0, STEPS.south, STEPS.north); k.box('steps', STEPS.east, STEPS.west, GROUND_Y, 0, STEPS.south - 0.02, STEPS.south)
+  // Low walls close the ends of the steps
+  k.box('redbrown', STEPS.west - 2.4, STEPS.west + 0.1, GROUND_Y - 0.2, 0.12, STEPS.north, STEPS.north + 0.3, true); k.box('redbrown', STEPS.east - 0.3, STEPS.east, GROUND_Y - 0.2, 0.12, STEPS.south - 0.1, STEPS.south + 2.4, true)
   k.box('steps', -14.4, -13.9, 0, 0.35, -120, -99); k.box('steps', -14.4, -13.9, 0, 0.35, -88, -76); k.box('steps', -14.4, -13.9, 0, 0.35, -66, -14)
   for (const z of [-28, -48, -84, -112]) { prop('painted_wooden_bench', -9.4, z, 1, -Math.PI / 2); benches.push({ x: -9.4, y: 0, z, r: Math.PI / 2 }); k.solid(-9.8, -9, 0, 0.6, z - 0.7, z + 0.7) }
   for (const z of [-12, -34, -58, -86, -112, -138, -166, -196]) { prop('street_lamp_01', -8, z, 1, Math.PI / 2); k.solid(-8.15, -7.85, 0, 4, z - 0.15, z + 0.15); lamps.push({ x: -7.4, y: 4.4, z, color: 0xffd9a0, power: 60, always: false }) }
@@ -554,11 +572,12 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
   // ------------------------------------------------------------------ Terrain
   {
     const N = 190, g = new THREE.BufferGeometry(), p: number[] = [], u: number[] = [], w: number[] = [], idx: number[] = []
-    const line = (lo: number, hi: number, far: number) => { const a: number[] = [-far]; for (let q = 0; q <= N; q++) a.push(lo + ((hi - lo) * q) / N); a.push(far); return a }
-    const xs = line(-176, 76, 900), zs = line(-262, 56, 900)
+    // Extra lines at the edges of the steps let the earth drop straight down behind them
+    const line = (lo: number, hi: number, far: number, extra: number[]) => { const a: number[] = [-far, ...extra.flatMap((v) => [v - 0.005, v + 0.005])]; for (let q = 0; q <= N; q++) a.push(lo + ((hi - lo) * q) / N); a.push(far); return a.sort((v, w) => v - w) }
+    const xs = line(-176, 76, 900, [STEPS.west, STEPS.east]), zs = line(-262, 56, 900, [STEPS.south, STEPS.north])
     for (const z of zs) for (const x of xs) {
       const inGround = x > ground[0] && x < ground[1] && z > ground[2] && z < ground[3]
-      const y = heightAt(x, z), noise = Math.sin(x * 0.13 + 1.7) * Math.cos(z * 0.11) + Math.sin(x * 0.31 - z * 0.23) * 0.5
+      const y = soilAt(x, z), noise = Math.sin(x * 0.13 + 1.7) * Math.cos(z * 0.11) + Math.sin(x * 0.31 - z * 0.23) * 0.5
       const middle = Math.max(0, 1 - Math.hypot(x - pitch.x, z - pitch.z) / 34)
       let green = inGround ? 0.1 + noise * 0.24 - middle * 0.4 : 0.44 + noise * 0.3
       if (x > 62 || x < -145) green = 0.32 + noise * 0.3
@@ -576,7 +595,9 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
     library: [k.solid(-53.4, -48.6, PLINTH, PLINTH + 3, frontD - 0.3, frontD, 'door')],
     gym: [k.solid((gym[0] + gym[1]) / 2 - 1.8, (gym[0] + gym[1]) / 2 + 1.8, 0, 3, frontK - 0.3, frontK, 'door')],
   }
+  const boards = buildStalls(k)
   const built = k.build()
+  built.add(...boards)
   group.add(built, signs)
   const interiors = [...wings, { id: 'library', rect: library }, { id: 'gym', rect: gym }, { id: 'canteen', rect: canteen }].map((r) => ({ zone: r.id, rect: r.rect as Rect, mesh: built.children.filter((c) => c.name.startsWith(r.id + '-in|')) }))
   return { group, boxes: k.boxes, lamps, trees, props, doors, interiors, benches }

@@ -1,6 +1,17 @@
 'use client'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { dayOf, settings, social, span, type FriendAction, type People, type Person, type Post, type Social } from './social'
+import {
+  dayOf,
+  settings,
+  social,
+  span,
+  type FriendAction,
+  type People,
+  type Person,
+  type Post,
+  type Social,
+} from './social'
+import Sheet from './Sheet'
 import css from './panel.module.css'
 import hub from './hub.module.css'
 
@@ -31,7 +42,6 @@ export default function Hub({
     [at, stamp] = useState(0),
     [canPost, allow] = useState(false),
     [error, fail] = useState('')
-  const panel = useRef<HTMLElement>(null)
   useEffect(() => {
     if (!open) return
     turn(player ? 'people' : first)
@@ -51,17 +61,6 @@ export default function Hub({
       live = false
     }
   }, [open, first, player, api])
-  useEffect(() => {
-    if (!open) return
-    const before = document.activeElement as HTMLElement | null
-    panel.current?.focus()
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
-    window.addEventListener('keydown', key)
-    return () => {
-      window.removeEventListener('keydown', key)
-      before?.focus?.()
-    }
-  }, [open, onClose])
   // Only the list on screen counts as read. The "new" labels stay until the panel is closed.
   const loaded = !!posts
   useEffect(() => {
@@ -71,51 +70,40 @@ export default function Hub({
   const replace = (p: Post) => set((old) => old?.map((q) => (q.id === p.id ? { ...p, isNew: q.isNew } : q)))
   const fresh = (kind: Post['kind']) => posts?.filter((p) => p.kind === kind && p.isNew).length || 0
   return (
-    <div className={css.back} onClick={onClose}>
-      <section
-        ref={panel}
-        tabIndex={-1}
-        style={{ outline: 'none' }}
-        className={css.panel}
-        role="dialog"
-        aria-modal="true"
-        aria-label="Campus life"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className={hub.head}>
-          <h1>Campus life</h1>
-          <button onClick={onClose}>Close</button>
-        </div>
-        <div className={hub.tabs} role="tablist">
-          {tabs.map(([id, name]) => {
-            const n = id === 'people' ? 0 : fresh(id === 'events' ? 'event' : 'notice')
-            return (
-              <button key={id} role="tab" className={hub.tab} aria-selected={tab === id} onClick={() => turn(id)}>
-                {name}
-                {n > 0 && <span className={hub.new} aria-label={n + ' new'}>{n}</span>}
-              </button>
-            )
-          })}
-        </div>
-        {tab === 'people' ? (
-          <Meet api={api} player={player} />
-        ) : (
-          <>
-            {error && <p className={css.warn}>{error}</p>}
-            {!posts && !error && <p className={css.quiet}>Loading…</p>}
-            {posts && tab === 'events' && <Events posts={posts} api={api} replace={replace} />}
-            {posts && tab === 'notices' && <Notices posts={posts} />}
-            {canPost && (
-              <p>
-                <a href="/play/admin" target="_blank" rel="noreferrer" style={{ color: '#f0c97d' }}>
-                  Post or manage events and notices
-                </a>
-              </p>
-            )}
-          </>
-        )}
-      </section>
-    </div>
+    <Sheet title="Campus life" onClose={onClose}>
+      <div className={hub.tabs} role="tablist">
+        {tabs.map(([id, name]) => {
+          const n = id === 'people' ? 0 : fresh(id === 'events' ? 'event' : 'notice')
+          return (
+            <button key={id} role="tab" className={hub.tab} aria-selected={tab === id} onClick={() => turn(id)}>
+              {name}
+              {n > 0 && (
+                <span className={hub.new} aria-label={n + ' new'}>
+                  {n}
+                </span>
+              )}
+            </button>
+          )
+        })}
+      </div>
+      {tab === 'people' ? (
+        <Meet api={api} player={player} />
+      ) : (
+        <>
+          {error && <p className={css.warn}>{error}</p>}
+          {!posts && !error && <p className={css.quiet}>Loading…</p>}
+          {posts && tab === 'events' && <Events posts={posts} api={api} replace={replace} />}
+          {posts && tab === 'notices' && <Notices posts={posts} />}
+          {canPost && !api.practice && (
+            <p>
+              <a href="/play/admin" target="_blank" rel="noreferrer" style={{ color: '#f0c97d' }}>
+                Post or manage events and notices
+              </a>
+            </p>
+          )}
+        </>
+      )}
+    </Sheet>
   )
 }
 
@@ -153,7 +141,7 @@ const count = (p: Post) =>
 const names = (list: string[]) =>
   list.length > 3 ? list.slice(0, 3).join(', ') + ' and ' + (list.length - 3) + ' more friends' : list.join(', ')
 
-function Events({ posts, api, replace }: { posts: Post[]; api: Social; replace: (p: Post) => void }) {
+export function Events({ posts, api, replace }: { posts: Post[]; api: Social; replace: (p: Post) => void }) {
   const [error, fail] = useState<{ id: string; text: string }>(),
     [busy, wait] = useState('')
   const now = Date.now(),
@@ -179,28 +167,41 @@ function Events({ posts, api, replace }: { posts: Post[]; api: Social; replace: 
                   <Facts p={p} />
                   {p.state === 'cancelled' ? (
                     <p className={css.warn}>Cancelled. {p.reason}</p>
+                  ) : p.removed ? (
+                    <p className={css.warn}>The organisers took you off this event.</p>
                   ) : (
                     <div className={hub.actions}>
-                      <button
-                        className={p.mine ? undefined : css.main}
-                        disabled={busy === p.id}
-                        onClick={async () => {
-                          wait(p.id)
-                          fail(undefined)
-                          try {
-                            replace(await api.go(p.id, !p.mine))
-                          } catch (e) {
-                            fail({ id: p.id, text: (e as Error).message })
-                          }
-                          wait('')
-                        }}
-                      >
-                        {p.mine ? "I can't go" : p.capacity && p.going >= p.capacity ? 'Join the waitlist' : "I'm going"}
-                      </button>
-                      {p.mine === 'going' && (
-                        <span className={hub.on}>{p.gotPlace ? "A place opened up. You're going." : "You're going."}</span>
+                      {p.closed && !p.mine && <span>Sign-ups are closed.</span>}
+                      {(!p.closed || p.mine) && (
+                        <button
+                          className={p.mine ? undefined : css.main}
+                          disabled={busy === p.id}
+                          onClick={async () => {
+                            wait(p.id)
+                            fail(undefined)
+                            try {
+                              replace(await api.go(p.id, !p.mine))
+                            } catch (e) {
+                              fail({ id: p.id, text: (e as Error).message })
+                            }
+                            wait('')
+                          }}
+                        >
+                          {p.mine
+                            ? "I can't go"
+                            : p.capacity && p.going >= p.capacity
+                              ? 'Join the waitlist'
+                              : "I'm going"}
+                        </button>
                       )}
-                      {p.mine === 'waiting' && <span className={hub.on}>You&apos;re number {p.position} on the waitlist.</span>}
+                      {p.mine === 'going' && (
+                        <span className={hub.on}>
+                          {p.gotPlace ? "A place opened up. You're going." : "You're going."}
+                        </span>
+                      )}
+                      {p.mine === 'waiting' && (
+                        <span className={hub.on}>You&apos;re number {p.position} on the waitlist.</span>
+                      )}
                       <span className={css.quiet}>{count(p)}</span>
                     </div>
                   )}
@@ -215,23 +216,25 @@ function Events({ posts, api, replace }: { posts: Post[]; api: Social; replace: 
   )
 }
 const sources = { all: 'Everyone', college: 'College', department: 'Departments', club: 'Clubs' }
-function Notices({ posts }: { posts: Post[] }) {
+export function Notices({ posts }: { posts: Post[] }) {
   const [from, pick] = useState<keyof typeof sources>('all')
   const list = posts.filter((p) => p.kind === 'notice' && p.ends > Date.now())
   const shown = list.filter((p) => from === 'all' || p.from === from)
   if (!list.length) return <p className={css.quiet}>No notices right now.</p>
   return (
     <>
-      <label>
-        From
-        <select className={css.field} value={from} onChange={(e) => pick(e.target.value as keyof typeof sources)}>
-          {Object.entries(sources).map(([id, name]) => (
-            <option key={id} value={id}>
-              {name}
-            </option>
-          ))}
-        </select>
-      </label>
+      {new Set(list.map((p) => p.from)).size > 1 && (
+        <label>
+          From
+          <select className={css.field} value={from} onChange={(e) => pick(e.target.value as keyof typeof sources)}>
+            {Object.entries(sources).map(([id, name]) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {!shown.length && <p className={css.quiet}>Nothing from {sources[from].toLowerCase()} right now.</p>}
       {shown.map((p) => (
         <div role="article" key={p.id} className={hub.item}>
@@ -301,7 +304,9 @@ function Meet({ api, player }: { api: Social; player?: string }) {
       <div className={hub.head}>
         <div>
           <h3>{p.name}</h3>
-          <div className={css.quiet}>{!p.hidden && [p.department, p.year, 'Level ' + p.level].filter(Boolean).join(' · ')}</div>
+          <div className={css.quiet}>
+            {!p.hidden && [p.department, p.year, 'Level ' + p.level].filter(Boolean).join(' · ')}
+          </div>
           {p.online && <div className={hub.on}>{p.place ? 'Playing now, at ' + p.place : 'Playing now'}</div>}
         </div>
         <div className={css.row}>
@@ -346,7 +351,9 @@ function Meet({ api, player }: { api: Social; player?: string }) {
           {data.requests.length > 0 && <h2 className={hub.label}>Friend requests</h2>}
           {data.requests.map(row)}
           <h2 className={hub.label}>Friends</h2>
-          {!data.friends.length && <p className={css.quiet}>No friends yet. Search for a name below, or click a player on campus.</p>}
+          {!data.friends.length && (
+            <p className={css.quiet}>No friends yet. Search for a name below, or click a player on campus.</p>
+          )}
           {data.friends.map(row)}
           {data.asked.length > 0 && <h2 className={hub.label}>Waiting for their answer</h2>}
           {data.asked.map(row)}
@@ -359,7 +366,9 @@ function Meet({ api, player }: { api: Social; player?: string }) {
             value={search}
             onChange={(e) => find(e.target.value)}
           />
-          {!data.found.length && <p className={css.quiet}>{search.trim() ? 'No player has that name.' : 'Nobody else is here right now.'}</p>}
+          {!data.found.length && (
+            <p className={css.quiet}>{search.trim() ? 'No player has that name.' : 'Nobody else is here right now.'}</p>
+          )}
           {data.found.map(row)}
           {data.blocked.length > 0 && <h2 className={hub.label}>Blocked</h2>}
           {data.blocked.map((p) => (
@@ -392,7 +401,9 @@ function Card({
       <button onClick={back}>Back to people</button>
       <h2 style={{ margin: '16px 0 4px', fontSize: 20 }}>{p.name}</h2>
       <div className={css.quiet}>
-        {p.hidden ? "You can't see this profile." : [p.department, p.year, 'Level ' + p.level].filter(Boolean).join(' · ')}
+        {p.hidden
+          ? "You can't see this profile."
+          : [p.department, p.year, 'Level ' + p.level].filter(Boolean).join(' · ')}
       </div>
       {p.posts.length > 0 && <div className={css.quiet}>Posts for {p.posts.join(', ')}</div>}
       {p.online && <div className={hub.on}>{p.place ? 'Playing now, at ' + p.place : 'Playing now'}</div>}
@@ -417,7 +428,8 @@ function Card({
         <button onClick={() => ask(!asking)}>Report</button>
       </div>
       {asking && (
-        <form className={hub.form}
+        <form
+          className={hub.form}
           onSubmit={async (e) => {
             e.preventDefault()
             try {
@@ -442,10 +454,16 @@ function Card({
   )
 }
 function Mine({ data, api, done }: { data: People; api: Social; done: () => void }) {
-  const [p, set] = useState({ about: data.me.about, department: data.me.group || '', year: data.me.year, link: data.me.link }),
+  const [p, set] = useState({
+      about: data.me.about,
+      department: data.me.group || '',
+      year: data.me.year,
+      link: data.me.link,
+    }),
     [error, fail] = useState('')
   return (
-    <form className={hub.form}
+    <form
+      className={hub.form}
       onSubmit={async (e) => {
         e.preventDefault()
         try {
@@ -459,12 +477,21 @@ function Mine({ data, api, done }: { data: People; api: Social; done: () => void
       <p className={css.quiet}>Every player can see this.</p>
       <label>
         About you
-        <input className={css.field} maxLength={200} value={p.about} onChange={(e) => set({ ...p, about: e.target.value })} />
+        <input
+          className={css.field}
+          maxLength={200}
+          value={p.about}
+          onChange={(e) => set({ ...p, about: e.target.value })}
+        />
       </label>
       <div className={hub.two}>
         <label>
           Department
-          <select className={css.field} value={p.department} onChange={(e) => set({ ...p, department: e.target.value })}>
+          <select
+            className={css.field}
+            value={p.department}
+            onChange={(e) => set({ ...p, department: e.target.value })}
+          >
             <option value="">Not shown</option>
             {data.departments.map((d) => (
               <option key={d.id} value={d.id}>
@@ -485,7 +512,14 @@ function Mine({ data, api, done }: { data: People; api: Social; done: () => void
       </div>
       <label>
         A link, such as LinkedIn or Instagram
-        <input className={css.field} type="url" maxLength={300} placeholder="https://" value={p.link} onChange={(e) => set({ ...p, link: e.target.value })} />
+        <input
+          className={css.field}
+          type="url"
+          maxLength={300}
+          placeholder="https://"
+          value={p.link}
+          onChange={(e) => set({ ...p, link: e.target.value })}
+        />
       </label>
       {error && <p className={css.warn}>{error}</p>}
       <div className={css.row}>

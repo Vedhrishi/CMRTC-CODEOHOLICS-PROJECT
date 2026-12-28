@@ -6,7 +6,6 @@ export class Sound {
   private noise!: AudioBuffer
   private air!: GainNode
   private bird = 3
-  private strideAt = 0
   /** Browsers only allow sound after a click or key press. */
   start() {
     if (this.ctx) { if (this.on) void this.ctx.resume(); return }
@@ -40,14 +39,12 @@ export class Sound {
   crack() { this.burst(1500, 0.07, 0.8, 2); this.tone(420, 180, 0.07, 0.4) }
   good() { this.tone(660, 660, 0.12, 0.12); this.tone(880, 880, 0.2, 0.12, 0.1) }
   clank() { this.tone(1250, 1180, 0.22, 0.08, 0, 'triangle'); this.burst(2600, 0.06, 0.12, 4) }
+  ding() { this.tone(880, 880, 0.35, 0.12); this.tone(660, 660, 0.5, 0.1, 0.28) }
   spray() { this.burst(5200, 0.09, 0.09, 0.7) }
-  frame(dt: number, speed: number, grounded: boolean, soft: boolean, indoors: boolean, night: number) {
+  step(speed: number, soft: boolean) { this.burst(soft ? 380 : 900 + Math.random() * 300, soft ? 0.1 : 0.06, Math.min(0.3, 0.07 + speed * 0.028), 0.8) }
+  frame(dt: number, indoors: boolean, night: number) {
     if (!this.ctx || !this.on) return
     this.air.gain.value += ((indoors ? 0.012 : 0.05) - this.air.gain.value) * Math.min(1, dt * 2)
-    if (grounded && speed > 0.5) {
-      this.strideAt += dt * (speed < 2.6 ? 1.75 : speed < 5 ? 2.7 : 3.3)
-      if (this.strideAt > 1) { this.strideAt -= 1; this.burst(soft ? 380 : 900 + Math.random() * 300, soft ? 0.1 : 0.06, Math.min(0.3, 0.07 + speed * 0.028), 0.8) }
-    } else this.strideAt = 0.7
     this.bird -= dt
     if (this.bird < 0 && !indoors) {
       if (night > 0.6) { this.bird = 0.5 + Math.random() * 0.9; for (let k = 0; k < 3; k++) this.tone(4300, 4250, 0.035, 0.014, k * 0.055) }

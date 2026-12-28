@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { canteen, chores, edge, foods, ground, gym, inside, levelFor, library, noticeBoards, paintWalls, places, placeAt, wings, xpFor } from '../src/game/plan.ts'
+import { canteen, chores, edge, foods, ground, gym, inside, levelFor, library, GROUND_Y, heightAt, liftAt, noticeBoards, paintWalls, places, placeAt, wings, xpFor } from '../src/game/plan.ts'
+import { clubs } from '../src/game/clubs.ts'
 import { practice } from '../src/game/practice.ts'
 import { hourAt, sunAt } from '../src/game/sky.ts'
 
@@ -35,4 +36,24 @@ test('practice play charges for food and caps chores each day', async () => {
   for (let k = 0; k < 5; k++) await b.completeChore('pick-litter')
   await assert.rejects(b.completeChore('pick-litter'))
   assert.equal((await b.me()).points, 25)
+})
+test('the seating steps go down to the ground one step at a time', () => {
+  let last = heightAt(-14, -60), drops = 0
+  assert.equal(last, 0)
+  for (let x = -14; x > -20; x -= 0.05) {
+    const y = heightAt(x, -60)
+    assert.ok(y <= last + 1e-9 && last - y < 0.4, `${last} to ${y} at ${x}`)
+    if (last - y > 0.05) drops++
+    last = y
+  }
+  assert.equal(drops, 6)
+  assert.ok(Math.abs(last - GROUND_Y) < 1e-9)
+})
+test('every block has a lift inside it, and nothing else does', () => {
+  for (const w of wings) { const l = liftAt(w.id); assert.ok(l && inside(w.rect, l.x, l.z)) }
+  assert.ok(!liftAt('library'))
+})
+test('each club has its own id', () => {
+  assert.equal(clubs[0].id, 'codeoholics')
+  assert.equal(new Set(clubs.map((c) => c.id)).size, clubs.length)
 })

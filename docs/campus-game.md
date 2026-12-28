@@ -10,4 +10,12 @@ Open `/play`. Without Supabase settings it runs as a practice game saved in the 
 
 The game never draws more than 60 frames a second. When a computer falls behind, it lowers sharpness, shadow detail and nearby tree detail before it lets the rate drop.
 
-Blocks A, B and C have stairs to a gallery on every floor; the rooms up there stay shut. The recording sets the outside colours and the college's public tour sets the interiors.
+Blocks A, B and C have stairs and a lift to a gallery on every floor; the rooms up there stay shut. The lift asks which floor to go to.
+
+`stalls.ts` places the 21 clubs of `clubs.ts`: CodeOHolics has all of Block B's courtyard, and Blocks A and C hold ten each. E at a stall opens `ClubStall.tsx` with that club's events, notices and sign-ups. Everybody's place in the courtyards is a guess.
+
+F greets the closest person. Campus people answer at once; another player sees an offer and accepts it with F. The live room passes a greeting on only when both players are in it.
+
+The seating steps drop 1.92 m from the drive to the ground in six steps. Their height is a guess, since the recording is aerial.
+
+`public/game/people/moves.glb` holds the recorded movements. `people.ts` blends them by speed and places the feet on steps. The recording sets the outside colours and the college's public tour sets the interiors.

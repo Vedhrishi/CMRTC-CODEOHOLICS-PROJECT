@@ -1,7 +1,9 @@
 import { cloud } from '../client'
 import type { Activity, Character, Wall } from './client'
 
-export type Anim = 'idle' | 'walk' | 'run' | 'jump' | 'wave' | 'sit' | 'lift' | 'sweep' | 'throw'
+export type Anim = 'idle' | 'walk' | 'run' | 'jump' | 'wave' | 'sit' | 'lift' | 'sweep' | 'throw' | 'clap' | 'cheer' | 'dance' | 'laugh' | 'stretch' | 'talk' | 'shake' | 'five' | 'bump'
+/** Things two people do together. */
+export type Greet = 'shake' | 'five' | 'bump' | 'dance'
 export type LiveState = {
   x: number
   y: number
@@ -15,6 +17,7 @@ export type LiveEvent =
   | { type: 'ball'; sport: string; x: number; y: number; z: number; vx: number; vy: number; vz: number }
   | { type: 'paint'; wall: Wall }
   | { type: 'chat'; text: string }
+  | { type: 'greet'; to: string; act: Greet; ok: boolean }
 export type Live = { send(state: LiveState): void; event(event: LiveEvent): void; leave(): void }
 
 type Batch = {

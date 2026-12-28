@@ -36,6 +36,7 @@ begin
 
  for i in 2..7 loop perform pg_temp.act(i);perform public.game_join('Checker '||chr(63+i),'{}');end loop;
  insert into game.admins(id) values(pg_temp.id(1)); -- an admin without a character
+ update game.settings set club_approval=true;
 
  -- Who may post
  perform pg_temp.act(2);
@@ -84,7 +85,7 @@ begin
  perform pg_temp.want((public.game_news()->>'unread')::int=0,'nothing unread afterwards');
  for i in 4..6 loop perform pg_temp.act(i);v:=public.game_go(e,true);v:=public.game_go(e,true);end loop;
  perform pg_temp.want(v->>'mine'='waiting' and (v->>'position')::int=1 and (v->>'going')::int=2 and (v->>'waitlist')::int=1,'the third person waits, and signing up twice counts once');
- perform pg_temp.want(not v?'people' and v::text not like '%Checker%','players cannot see who signed up');
+ perform pg_temp.want(not v?'signups' and v::text not like '%Checker%','players cannot see who signed up');
  perform pg_temp.seen('event');
  perform pg_temp.act(4);perform public.game_go(e,false);
  perform pg_temp.act(6);
@@ -105,7 +106,7 @@ begin
  perform pg_temp.act(5);
  perform pg_temp.want((pg_temp.find('Robot race')->>'gotPlace')::boolean,'more places reach the waitlist too');
  perform pg_temp.act(2);
- perform pg_temp.want(jsonb_array_length(public.game_desk()->'posts'->0->'people')=3,'the organiser sees who signed up');
+ perform pg_temp.want(jsonb_array_length(public.game_desk()->'posts'->0->'signups')=3,'the organiser sees who signed up');
  perform pg_temp.fails(format('select public.game_post_state(%L,''cancel'')',e),'Give a reason%');
  perform public.game_post_state(e,'cancel','Rain');
  perform pg_temp.act(6);

@@ -85,7 +85,7 @@ export function makeMaterials(base: string, loader: THREE.TextureLoader) {
   plain('blueseat', 0x2a3fb5, 0.75)
   plain('greytop', 0x4a4644, 0.5)
   plain('sage', 0x7f9a94, 0.8)
-  plain('turf', 0x3f8a3a, 0.95)
+  plain('turf', 0x4b7443, 0.95)
   plain('courtgreen', 0x1c9a78, 0.6)
   plain('counter', 0xf3efe6, 0.35)
   plain('bark', 0x7b6a58, 0.95)

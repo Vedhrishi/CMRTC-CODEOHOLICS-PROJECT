@@ -57,6 +57,11 @@
 .job { top: 50px; left: 22px; padding: 6px 12px; border-radius: 6px; background: rgb(20 27 25 / 75%); }
 .job b { color: #f7ce74; }
 .prompt { left: 50%; bottom: 96px; transform: translateX(-50%); padding: 8px 16px; border-radius: 6px; background: rgb(20 27 25 / 80%); font-size: 18px; white-space: nowrap; overflow: hidden; }
+.near { position: absolute; z-index: 10; left: 50%; bottom: 142px; transform: translateX(-50%); padding: 6px 14px; border-radius: 6px; background: rgb(20 27 25 / 80%); font-size: 16px; white-space: nowrap; }
+.floors, .moves { display: grid; gap: 8px; }
+.moves { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.floors button, .moves button { min-height: 44px; text-align: left; }
+.floors b { display: inline-block; width: 28px; }
 .prompt > i { position: absolute; left: 0; bottom: 0; height: 4px; background: #e8b34a; }
 .toast { left: 50%; top: 21%; transform: translateX(-50%); width: min(620px, 90vw); text-align: center; font-size: 23px; font-weight: 600; pointer-events: none; }
 .click { left: 50%; bottom: 58px; transform: translateX(-50%); padding: 4px 12px; border-radius: 6px; background: rgb(20 27 25 / 62%); font-size: 15px; pointer-events: none; }

@@ -4,23 +4,38 @@ import { buildCampus, type Campus } from './campus'
 import type { Activity, Art, Character, Chore, Food } from './client'
 import { Flora, wind } from './flora'
 import { Colliders } from './kit'
-import type { Live, LiveEvent, Peer } from './live'
+import type { Greet, Live, LiveEvent, LiveState, Peer } from './live'
 import { canvasTexture, makeMaterials, type Materials } from './materials'
 import { People, Person, type Anim } from './people'
-import { benchSeats, chores, edge, floorAt, foods, frontD, frontK, gym, heightAt, inside, noticeBoards, library, paintWalls, people, pitch, placeAt, places, PLINTH, court, gallery, goal, STOREY, type ChoreId, type PlaceId } from './plan'
+import { benchSeats, chores, edge, floorAt, foods, frontD, frontK, gym, heightAt, inside, noticeBoards, library, paintWalls, people, pitch, placeAt, places, wings, PLINTH, court, gallery, liftAt, goal, STOREY, type ChoreId, type PlaceId } from './plan'
 import type { Backend, Player } from './practice'
 import type { News } from './social'
 import { Sound } from './sound'
 import { clockText, DayNight, hourAt } from './sky'
+import { HOME, stalls } from './stalls'
 import { Badminton, Basketball, Cricket, Football, shuttleCourt, type BallMsg, type SportHud } from './sports'
 import { Walls } from './walls'
 
 export type Phase = 'loading' | 'title' | 'pick' | 'play' | 'removed'
-export type Panel = 'food' | 'jobs' | 'board' | 'help' | 'news' | 'people' | 'chat' | null
+/** What two people can do side by side. */
+export const greets: { id: Greet; name: string; ms: number; ask: string }[] = [
+  { id: 'shake', name: 'Shake hands', ms: 2700, ask: 'wants to shake hands' }, { id: 'five', name: 'High five', ms: 1900, ask: 'wants a high five' },
+  { id: 'bump', name: 'Fist bump', ms: 1900, ask: 'wants a fist bump' }, { id: 'dance', name: 'Dance together', ms: 12000, ask: 'wants to dance with you' },
+]
+/** Movements other players see as they are. */
+const SHOWN = new Set<Anim>(['lift', 'sit', 'wave', 'talk', 'clap', 'cheer', 'dance', 'laugh', 'stretch', 'shake', 'five', 'bump'])
+const PAIRED = new Set<Anim>(['shake', 'five', 'bump'])
+const HELLOS = ['Hi! Good to see you.', 'Hey, coming to the ground later?', 'Hello! Seen the club stalls yet?', 'Hi there. Nice day for cricket.', 'Hey! The canteen has fresh samosas.']
+/** Gestures, in the order of keys 1 to 6. */
+export const moves: { id: Anim; name: string; ms: number }[] = [
+  { id: 'wave', name: 'Wave', ms: 2700 }, { id: 'clap', name: 'Clap', ms: 5000 }, { id: 'cheer', name: 'Cheer', ms: 4800 },
+  { id: 'dance', name: 'Dance', ms: 15500 }, { id: 'laugh', name: 'Laugh', ms: 5600 }, { id: 'stretch', name: 'Stretch', ms: 6300 },
+]
+export type Panel = 'lift' | 'person' | 'club' | 'moves' | 'food' | 'jobs' | 'board' | 'help' | 'news' | 'people' | 'chat' | null
 export type Notice = { title: string; by: string; when?: string }
 export type Ui = {
   phase: Phase; progress: number; me: Player | null; place: string; clock: string; night: boolean
-  prompt: { key: string; text: string; hold: number } | null
+  prompt: { key: string; text: string; hold: number } | null; near: string
   toast: string; sport: SportHud | null; job: { name: string; done: number; total: number } | null
   panel: Panel; paint: { wall: string; name: string; color: string; size: number; strokes: number } | null
   players: number; fps: number; scale: number; locked: boolean; model: string; chat: { from: string; text: string }[]; practice: boolean; sound: boolean; looked: boolean; unread: number; live: { title: string; place: string } | null
@@ -40,7 +55,7 @@ const clamp = THREE.MathUtils.clamp
 const turn = (a: number, b: number) => ((((b - a) % (Math.PI * 2)) + Math.PI * 3) % (Math.PI * 2)) - Math.PI
 
 export class Game {
-  ui: Ui = { phase: 'loading', progress: 0, me: null, place: 'Campus', clock: '', night: false, prompt: null, toast: '', sport: null, job: null, panel: null, paint: null, players: 1, fps: 60, scale: 1, locked: false, model: 'arjun', chat: [], practice: false, sound: true, looked: false, unread: 0, live: null }
+  ui: Ui = { phase: 'loading', progress: 0, me: null, place: 'Campus', clock: '', night: false, prompt: null, near: '', toast: '', sport: null, job: null, panel: null, paint: null, players: 1, fps: 60, scale: 1, locked: false, model: 'arjun', chat: [], practice: false, sound: true, looked: false, unread: 0, live: null }
   pos = new THREE.Vector3(0, 0, -4)
   yaw = Math.PI
   hourOverride?: number
@@ -69,11 +84,23 @@ export class Game {
   private vy = 0
   floor = 0
   private looked = 0
+  private kicked = 9
+  private tread = 0
+  private wide = 0
+  private dust: { m: THREE.Mesh; t: number }[] = []
   private moved = 0
   private air = false
   private hero?: Person
-  private npcs: { p: Person; path?: [number, number][]; i: number; pause: number; anim: Anim; y: number }[] = []
+  private npcs: Npc[] = []
   private activity: Activity | null = null
+  /** Someone standing close enough to greet. */
+  beside?: { id: string; name: string; person: Person; npc?: Npc }
+  private meeting?: { who: Person; npc?: Npc; until: number; at: THREE.Vector3; near: number }
+  private offer?: { from: string; act: Greet; until: number }
+  private asked?: { to: string; act: Greet; until: number }
+  private ride?: { t: number; from: number; to: number; block: string; moved: boolean }
+  /** The club whose stall is open. */
+  club = ''
   private beat?: Beat
   private seated?: { at: THREE.Vector3; yaw: number }
   private emote: { anim: Anim; until: number } | null = null
@@ -133,6 +160,8 @@ export class Game {
     this.boards()
     this.floods()
     this.hit = new Colliders(this.campus.boxes)
+    for (const w of wings) for (let f = 0; f < 5; f++) this.doorsTo(w.id, f, 0)
+    this.liftDoors.frustumCulled = false; this.scene.add(this.liftDoors)
     this.scene.add(this.campus.group, this.walls.group, this.jobMarks, this.flags)
     this.day = new DayNight(this.renderer, this.scene, this.mats, this.campus.lamps, 5)
     this.set({ progress: 0.25 })
@@ -292,11 +321,11 @@ export class Game {
   }
   /** Staff and students who keep the campus from feeling empty. They earn nothing and block nobody. */
   private async cast() {
-    const add = async (id: string, x: number, z: number, yaw: number, anim: Anim, path?: [number, number][], y = floorAt(x, z)) => {
+    const add = async (id: string, x: number, z: number, yaw: number, anim: Anim, path?: [number, number][], y = floorAt(x, z), near?: number) => {
       const p = await this.people.make(id)
       p.root.position.set(x, y, z); p.root.rotation.y = yaw; p.anim = anim
       this.scene.add(p.root)
-      const n = { p, path, i: 0, pause: 0, anim, y }
+      const n: Npc = { p, path, i: 0, pause: 0, anim, near, yaw, turn: yaw, name: id === 'guard' ? 'the guard' : id === 'cleaner' ? 'the cleaner' : people.find((q) => q.id === id)!.name }
       this.npcs.push(n)
       return n
     }
@@ -307,6 +336,9 @@ export class Game {
       add('dev', 3, -90, 0, 'idle', [[3, -130], [3, -60], [1, -14]]),
       add('priya', -2.2, -62, 0.9, 'talk'), add('kabir', -1.3, -61.2, 0.9 + Math.PI, 'phone'),
       ...benchSeats.slice(0, 2).map(([x, z, r], k) => add(['ananya', 'arjun'][k], x, z, r, 'sit')),
+      // Club members at a few stalls, drawn only from nearby
+      ...stalls.filter((s) => s.block === HOME.block || SPOKEN.includes(s.club)).map((s, k) => add(['kabir', 'priya', 'dev', 'sana', 'rahul'][k % 5], s.host[0], s.host[1], s.face, k % 2 ? 'talk' : 'present', undefined, 0.03, 32)),
+      add('ananya', 35.75, -74.9, Math.PI / 2, 'idle', undefined, 0.045, 32), add('rahul', 39.5, -66.4, Math.PI / 2, 'work', undefined, 0.045, 32),
       this.people.make('dev').then((p) => { this.bowler = p; p.root.visible = false; this.scene.add(p.root) }),
       this.people.make('meera').then((p) => { this.rival = p; p.root.visible = false; this.scene.add(p.root) }),
       ...(this.opt.practice ? [add('rahul', -120.5, -159.9, 0, 'lift')] : []),
@@ -394,6 +426,7 @@ export class Game {
   }
   private hear(e: LiveEvent & { from?: string }) {
     if (e.type === 'paint') { if (!this.paintDue.has(e.wall)) this.paintDue.set(e.wall, performance.now() + 4000); return }
+    if (e.type === 'greet') return this.greeted(e)
     if (e.type === 'chat') { if (e.from && this.blocked.has(e.from)) return; const who = this.peers.get(e.from ?? '')?.peer.name ?? 'Player'; this.set({ chat: [...this.ui.chat, { from: String(who).slice(0, 24), text: String(e.text).slice(0, 120) }].slice(-5) }); return }
     if (![e.x, e.y, e.z, e.vx, e.vy, e.vz].every((v) => Number.isFinite(v) && Math.abs(v) < 500)) return
     if (e.sport === 'cricket') this.bat.receive(e)
@@ -414,6 +447,8 @@ export class Game {
     const el = this.renderer.domElement, on = <K extends keyof WindowEventMap>(t: EventTarget, k: K | string, f: (e: never) => void) => { t.addEventListener(k, f as EventListener); this.stop.push(() => t.removeEventListener(k, f as EventListener)) }
     on(window, 'keydown', (e: KeyboardEvent) => {
       if (/INPUT|TEXTAREA|SELECT/.test((e.target as HTMLElement)?.tagName ?? '') || this.ui.phase !== 'play') return
+      // These panels hold forms, so they take every key themselves and ask before closing
+      if (this.ui.panel === 'club' || this.ui.panel === 'news' || this.ui.panel === 'people') return
       if (['Tab', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault()
       if (e.repeat) return
       this.sound.start(); this.keys.add(e.code); this.inputs++; this.press(e.code)
@@ -456,15 +491,129 @@ export class Game {
     if (k === 'KeyH') return this.open(this.ui.panel === 'help' ? null : 'help')
     if (k === 'Escape') { if (this.ui.paint) this.endPaint(); else if (this.ui.panel) this.open(null); return }
     if (this.ui.panel) return
+    if (k === 'KeyE') this.tapped = true
     if (k === 'KeyM') { this.set({ sound: this.sound.toggle() }); return this.say(this.ui.sound ? 'Sound on' : 'Sound off', 1500) }
     if (k === 'KeyQ') return this.leave()
     if (k === 'KeyR' && this.activity === 'cricket') { this.bat.role = this.bat.role === 'bat' ? 'bowl' : 'bat'; this.stand(); return }
-    if (k === 'KeyG' && !this.activity) this.emote = { anim: 'wave', until: performance.now() + 2600 }
+    if (k === 'KeyF') return this.meetUp()
+    if (k === 'KeyG') return this.act('wave')
+    if (k === 'KeyB' && !this.activity) return this.open(this.ui.panel === 'moves' ? null : 'moves')
+    if (/^Digit[1-6]$/.test(k)) return this.act(moves[Number(k[5]) - 1].id)
     if (k === 'Space') {
       if (this.beat || (this.activity && this.activity !== 'basketball' && this.activity !== 'football')) this.action(true)
       else if (!this.air && !this.seated) { this.vy = 4.3; this.air = true }
     }
   }
+  /** Greets whoever stands beside the player. Campus people join in at once; players are asked first. */
+  greet(id: Anim) {
+    const b = this.beside, g = greets.find((q) => q.id === id)
+    this.open(null)
+    if (!b) return this.say('Nobody is close enough')
+    if (!g) {
+      this.act(id); this.meeting = this.emote ? { who: b.person, npc: b.npc, until: this.emote.until, at: this.pos.clone(), near: 9 } : undefined
+      if (b.npc) this.answer(b.npc, id, 3200)
+      return
+    }
+    if (!b.npc) {
+      this.asked = { to: b.id, act: g.id, until: performance.now() + 9000 }
+      this.live?.event({ type: 'greet', to: b.id, act: g.id, ok: false })
+      return this.say(`Waiting for ${b.name} to accept`)
+    }
+    if (b.npc.anim === 'sit' || b.npc.anim === 'lift') { this.act('wave'); return this.say(`${b.name}: Let me stay here, but hello!`) }
+    this.answer(b.npc, g.id, g.ms); this.together(b.person, g.id, b.npc)
+  }
+  private answer(n: Npc, id: Anim, ms: number) {
+    this.say(`${n.name}: ${HELLOS[Math.floor(Math.random() * HELLOS.length)]}`)
+    n.turn = Math.atan2(this.pos.x - n.p.root.position.x, this.pos.z - n.p.root.position.z)
+    if (n.anim !== 'sit' && n.anim !== 'lift') n.act = { anim: id === 'talk' ? 'talk' : id, until: performance.now() + ms }
+  }
+  /** Steps up to someone and does something with them. */
+  private together(who: Person, id: Greet, npc?: Npc) {
+    const ms = greets.find((q) => q.id === id)!.ms, p = who.root.position, d = Math.max(0.1, Math.hypot(this.pos.x - p.x, this.pos.z - p.z)), gap = id === 'dance' ? 1.25 : id === 'shake' ? 0.76 : 0.92
+    this.emote = { anim: id, until: performance.now() + ms }
+    this.meeting = { who, npc, until: performance.now() + ms, at: new THREE.Vector3(p.x + ((this.pos.x - p.x) / d) * gap, this.pos.y, p.z + ((this.pos.z - p.z) / d) * gap), near: gap }
+  }
+  /** F: says yes to an offer, or opens the list for the person beside the player. */
+  private meetUp() {
+    const o = this.offer, who = o && this.peers.get(o.from)
+    if (o && who?.person && performance.now() < o.until) {
+      this.offer = undefined
+      this.live?.event({ type: 'greet', to: o.from, act: o.act, ok: true })
+      return this.together(who.person, o.act)
+    }
+    if (this.beside) this.open('person')
+  }
+  private greeted(e: { from?: string; to: string; act: Greet; ok: boolean }) {
+    const who = this.peers.get(e.from ?? ''), g = greets.find((q) => q.id === e.act), me = this.ui.me
+    if (!who?.person || !g || !me || e.to !== me.id || this.blocked.has(e.from!) || who.pos.distanceTo(this.pos) > 4) return
+    if (this.activity || this.beat || this.seated || this.ride) return
+    if (!e.ok) { this.offer = { from: e.from!, act: g.id, until: performance.now() + 8000 }; return }
+    if (this.asked?.to !== e.from || this.asked!.act !== e.act || performance.now() > this.asked!.until) return
+    this.asked = undefined; this.emote = { anim: g.id, until: performance.now() + g.ms }
+    this.meeting = { who: who.person, until: performance.now() + g.ms, at: this.pos.clone(), near: 9 }
+  }
+  /** The closest person within reach, whether a player or someone who belongs to the campus. */
+  private look4() {
+    let best: Game['beside'], d = 2.1
+    if (!this.activity && !this.beat && !this.seated && !this.ride && !this.floor)
+      for (const n of this.npcs) { const q = n.p.root.position, r = Math.hypot(q.x - this.pos.x, q.z - this.pos.z); if (n.p.root.visible && r < d && Math.abs(q.y - this.pos.y) < 1.2) { d = r; best = { id: '', name: n.name, person: n.p, npc: n } } }
+    if (!this.activity && !this.beat && !this.seated && !this.ride)
+      for (const o of this.peers.values()) if (o.person && !this.blocked.has(o.peer.id)) { const r = o.pos.distanceTo(this.pos); if (r < d + 0.4) { d = r; best = { id: o.peer.id, name: String(o.peer.name).slice(0, 24), person: o.person } } }
+    if (!this.ui.panel) this.beside = best
+    const o = this.offer
+    if (o && performance.now() > o.until) this.offer = undefined
+    const from = this.offer && this.peers.get(this.offer.from)?.peer.name
+    return from ? `${String(from).slice(0, 24)} ${greets.find((g) => g.id === this.offer!.act)!.ask}` : best ? `Greet ${best.name}` : ''
+  }
+  /** Hands meet for everyone in view who is shaking hands or giving a high five. */
+  private hands() {
+    const all: Person[] = [...(this.hero ? [this.hero] : []), ...[...this.peers.values()].flatMap((o) => (o.person ? [o.person] : [])), ...this.npcs.map((n) => n.p)].filter((p) => PAIRED.has(p.anim))
+    for (const p of all) { let mate: Person | undefined, d = 1.7; for (const q of all) { const r = q === p ? 9 : q.root.position.distanceTo(p.root.position); if (q.anim === p.anim && r < d) { d = r; mate = q } } p.greet(mate) }
+    for (const p of this.greeting) if (!PAIRED.has(p.anim)) p.hands.R = undefined
+    this.greeting = all
+  }
+  private greeting: Person[] = []
+
+  // ---------------------------------------------------------------- Lifts
+  /** The block the player is in, if it has a lift. */
+  get lift() { const id = placeAt(this.pos.x, this.pos.z).id; return liftAt(id) ? id : undefined }
+  level() { return this.floor }
+  goTo(floor: number) {
+    const block = this.lift
+    this.open(null)
+    if (!block || floor === this.floor || this.ride) return
+    this.ride = { t: 0, from: this.floor, to: clamp(floor, 0, 4), block, moved: false }
+    this.emote = null; this.vel.set(0, 0, 0); this.sound.ding()
+  }
+  /** In through the doors, up or down, and out again. */
+  private riding(dt: number) {
+    const r = this.ride!, l = liftAt(r.block)!, gap = 1.1 + Math.abs(r.to - r.from) * 0.4
+    r.t += dt; this.inputs = Math.max(this.inputs, 1)
+    if (!r.moved && r.t > 2.2) { r.moved = true; this.floor = r.to; this.tread = -1 }
+    const back = r.t - 2.2 - gap, go = !r.moved ? THREE.MathUtils.smoothstep(r.t, 0.7, 1.7) : 1 - THREE.MathUtils.smoothstep(back, 0.6, 1.6), z = l.z + 0.95 - go * 1.75
+    const speed = Math.abs(z - this.pos.z) / Math.max(dt, 0.001)
+    this.pos.set(l.x, this.floor * STOREY, z); this.yaw = this.look.yaw = !r.moved && r.t < 1.75 ? Math.PI : 0
+    if (r.moved && back - dt < 0 && back >= 0) this.sound.ding()
+    this.doorsTo(r.block, this.floor, !r.moved ? THREE.MathUtils.smoothstep(r.t, 0, 0.6) - THREE.MathUtils.smoothstep(r.t, 1.7, 2.2) : THREE.MathUtils.smoothstep(back, 0, 0.6) - THREE.MathUtils.smoothstep(back, 1.8, 2.4))
+    if (back > 1.65) { this.pos.z = l.z + 0.95; this.look.yaw = this.yaw = 0; this.look.pitch = -0.08; this.cam = 1.2 }
+    if (back > 2.4) this.ride = undefined
+    return speed
+  }
+  private liftDoors = new THREE.InstancedMesh(new THREE.BoxGeometry(0.66, 2.16, 0.03), new THREE.MeshStandardMaterial({ color: 0xb9c0c6, metalness: 0.8, roughness: 0.35 }), 30)
+  private doorsTo(block: string, floor: number, open: number) {
+    const w = wings.findIndex((q) => q.id === block), l = liftAt(block)!, m = new THREE.Matrix4()
+    for (const s of [0, 1]) this.liftDoors.setMatrixAt((w * 5 + floor) * 2 + s, m.makeTranslation(l.x + (s ? 1 : -1) * (0.325 + open * 0.6), floor * STOREY + 1.1, l.z - 0.14))
+    this.liftDoors.instanceMatrix.needsUpdate = true
+  }
+
+  /** Plays a gesture until it ends or the player walks off. */
+  act(id: Anim) {
+    const m = moves.find((q) => q.id === id)
+    if (!m || this.activity || this.beat || this.seated || this.air || this.ui.phase !== 'play') return
+    this.meeting = undefined
+    this.emote = { anim: id, until: performance.now() + m.ms }
+  }
+  visit(club: string) { this.club = club; this.open('club') }
   open(panel: Panel) { if (!panel && (this.ui.panel === 'news' || this.ui.panel === 'people')) this.newsAt = 0; if (panel) document.exitPointerLock?.(); this.keys.clear(); this.set({ panel }) }
   /** The left mouse button, or Space, for whatever the player is doing. */
   private action(down: boolean) {
@@ -479,7 +628,7 @@ export class Game {
       else if (this.bat.charging) { this.bat.charging = false; this.pass(this.bat.deliver(12 + this.bat.charge * 11, this.steer())); this.bat.charge = 0 }
     } else if (this.activity === 'football') {
       if (down) { this.foot.charging = true; this.foot.charge = 0 }
-      else if (this.foot.charging) this.pass(this.foot.kick(this.pos, this.look.yaw, Math.max(0, this.look.pitch)))
+      else if (this.foot.charging) { this.pass(this.foot.kick(this.pos, this.look.yaw, Math.max(0, this.look.pitch))); this.kicked = 0.25 }
     } else if (this.activity === 'badminton' && down) this.pass(this.shuttle.hit(this.pos, this.steer(), this.keys.has('KeyS') ? 0.05 : this.keys.has('KeyW') ? 1 : 0.6))
   }
   private skill() { return this.ui.me?.stats.agility ?? 0 }
@@ -488,17 +637,19 @@ export class Game {
   // ---------------------------------------------------------------- Things to do
   private acts(): Act[] {
     const a: Act[] = [], me = this.ui.me
-    if (!me || this.activity || this.seated) return a
+    if (!me || this.activity || this.seated || this.ride) return a
     const g = gallery(placeAt(this.pos.x, this.pos.z).id)
     if (g) {
       if (this.floor < 4) a.push({ x: g.up[0], z: g.up[1], r: 1.7, text: `Take the stairs up to floor ${this.floor + 1}`, run: () => this.climb(1) })
       if (this.floor > 0) a.push({ x: g.down[0], z: g.down[1], r: 1.7, text: this.floor > 1 ? `Take the stairs down to floor ${this.floor - 1}` : 'Take the stairs down to the ground floor', run: () => this.climb(-1) })
     }
+    if (g) { const l = liftAt(placeAt(this.pos.x, this.pos.z).id)!; a.push({ x: l.x, z: l.z + 0.8, r: 1.15, text: 'Use the lift', run: () => this.open('lift') }) }
     if (this.floor) return a
     for (const [id, x, z] of [['library', -51, frontD + 0.6], ['gym', (gym[0] + gym[1]) / 2, frontK + 0.8]] as const) {
       const need = places.find((p) => p.id === id)!
       if (me.level < need.level) a.push({ x, z, r: 3, text: `The ${id} opens at level ${need.level}. You are level ${me.level}`, run: () => this.say('Do chores, sport and classes to level up'), blocked: true })
     }
+    for (const s of stalls) a.push({ x: s.stand[0], z: s.stand[1], r: 1.7, text: `Visit ${s.name}`, run: () => this.visit(s.club) })
     a.push({ x: court.x, z: court.z, r: 11, text: 'Play basketball', run: () => this.start('basketball') })
     a.push({ x: pitch.x, z: pitch.z, r: 13, text: 'Play cricket', run: () => this.start('cricket') })
     a.push({ x: goal.x, z: goal.spot + 2, r: 9, text: 'Play football', run: () => this.start('football') })
@@ -513,7 +664,6 @@ export class Game {
     for (const [x, z, r] of benchSeats.slice(2)) a.push({ x, z, r: 1.5, text: 'Sit down', run: () => { this.seated = { at: new THREE.Vector3(x, 0, z), yaw: r } } })
     for (const w of paintWalls) { const nx = Math.sin(w.ry), nz = Math.cos(w.ry); a.push({ x: w.x + nx * 2.4, z: w.z + nz * 2.4, r: 5, text: `Paint on ${w.name}`, run: () => this.startPaint(w.id) }) }
     for (const [x, z, r] of noticeBoards) a.push({ x: x + Math.sin(r) * 1.2, z, r: 2.2, text: 'Read the notice board', run: () => this.open('news') })
-    for (const o of this.peers.values()) if (o.pos && o.pos.distanceTo(this.pos) < 2) a.push({ x: o.pos.x, z: o.pos.z, r: 2, text: `Meet ${o.peer.name}`, run: () => { this.met = o.peer.id; this.open('people') } })
     if (this.job) {
       const c = chores.find((q) => q.id === this.job!.id)!
       if (this.job.done.size === c.spots.length && !this.job.busy) a.push({ x: this.pos.x, z: this.pos.z, r: 1, text: 'Hand in the finished chore', run: () => void this.finishJob() })
@@ -707,6 +857,8 @@ export class Game {
     wind.value += dt
     if (phase === 'play') this.move(dt)
     this.npc(dt)
+    this.hands()
+    this.settle(dt)
     this.others(dt)
     this.play2(dt)
     this.view(dt)
@@ -717,7 +869,7 @@ export class Game {
     for (const i of this.campus.interiors) { const see = inside(i.rect, this.camera.position.x, this.camera.position.z, 34); for (const m of i.mesh) m.visible = see }
     this.renderer.shadowMap.needsUpdate = this.ui.scale >= 0.7 ? this.frame % 2 === 0 : this.frame % 3 === 0
     if (phase === 'play') {
-      this.sound.frame(dt, this.activity === 'cricket' || this.beat || this.seated ? 0 : Math.hypot(this.vel.x, this.vel.z), !this.air, this.pos.y < -0.2, room, this.day.night)
+      this.sound.frame(dt, room, this.day.night)
       if (now > this.newsAt) void this.readNews()
       if (now - this.lastBeat > 11000 || (at.id !== this.lastPlace && now - this.lastBeat > 1500)) { this.lastPlace = at.id; void this.pulse() }
       this.send(now)
@@ -737,8 +889,9 @@ export class Game {
   }
   private move(dt: number) {
     const k = this.keys, wish = new THREE.Vector3()
-    const locked = !!this.beat || !!this.seated || this.activity === 'cricket' || !!this.ui.panel || !!this.ui.paint || !!this.emote || (this.activity === 'basketball' && this.hoop.charging)
-    if (this.emote && (performance.now() > this.emote.until || k.has('KeyW'))) this.emote = null
+    const locked = !!this.ride || !!this.beat || !!this.seated || this.activity === 'cricket' || !!this.ui.panel || !!this.ui.paint || !!this.emote || (this.activity === 'basketball' && this.hoop.charging)
+    if (this.emote && (performance.now() > this.emote.until || ['KeyW', 'KeyA', 'KeyS', 'KeyD'].some((q) => k.has(q)) || Math.hypot(this.stick.x, this.stick.y) > 0.3)) this.emote = null
+    if (!this.emote) this.meeting = undefined
     if (this.seated && ['KeyW', 'KeyA', 'KeyS', 'KeyD'].some((q) => k.has(q))) this.leave()
     if (!locked) {
       const f = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0), s = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0)
@@ -746,11 +899,17 @@ export class Game {
       if (push > 0.15) {
         // A held key is one press, so moving counts twice a second for the check-in
         if ((this.moved += dt) > 0.5) { this.moved = 0; this.inputs++ }
-        const a = this.look.yaw + Math.atan2(-sx, fy); wish.set(Math.sin(a), 0, Math.cos(a)).multiplyScalar(k.has('ShiftLeft') || k.has('ShiftRight') ? 6.5 : k.has('KeyC') ? 1.7 : !f && !s && push > 0.97 ? 6.5 : 3.6) }
+        const a = this.look.yaw + Math.atan2(-sx, fy); wish.set(Math.sin(a), 0, Math.cos(a)).multiplyScalar(k.has('ShiftLeft') || k.has('ShiftRight') ? 6 : k.has('KeyC') ? 1.45 : !f && !s ? (push > 0.97 ? 6 : 1.2 + push * 2.2) : 3.2) }
     }
-    this.vel.lerp(wish, 1 - Math.exp(-dt * (this.air ? 2 : 10)))
+    // Slow down to turn round, then take a few steps to reach full speed
+    if (wish.lengthSq()) wish.multiplyScalar(0.3 + 0.7 * Math.max(0, Math.cos(turn(this.yaw, Math.atan2(wish.x, wish.z)))))
+    this.vel.lerp(wish, 1 - Math.exp(-dt * (this.air ? 1.5 : wish.lengthSq() > this.vel.lengthSq() ? 5.5 : 8)))
     if (this.vel.lengthSq() < 0.002) this.vel.set(0, 0, 0)
-    if (this.beat) this.pos.copy(this.beat.at)
+    let rode = 0
+    const mate = this.meeting
+    if (mate && mate.near < 9) { const dx = mate.at.x - this.pos.x, dz = mate.at.z - this.pos.z, d = Math.hypot(dx, dz); if (d > 0.04) this.vel.set(dx, 0, dz).multiplyScalar(Math.min(1.5, d * 5) / d) }
+    if (this.ride) rode = this.riding(dt)
+    else if (this.beat) this.pos.copy(this.beat.at)
     else if (this.seated) this.pos.copy(this.seated.at)
     else {
       const next = { x: this.pos.x + this.vel.x * dt, z: this.pos.z + this.vel.z * dt }
@@ -770,17 +929,19 @@ export class Game {
       else this.pos.y += (g - this.pos.y) * Math.min(1, dt * 14)
       if (this.activity && this.activity !== 'badminton' && this.activity !== 'cricket') { const f = this.activity === 'football'; if (Math.hypot(this.pos.x - (f ? goal.x : court.x), this.pos.z - (f ? goal.spot : court.z)) > (f ? 28 : 19)) this.leave() }
     }
-    if (this.beat) this.yaw = this.beat.yaw
+    if (this.ride) this.vel.set(0, 0, 0)
+    else if (mate) { const p = mate.who.root.position; this.yaw += turn(this.yaw, Math.atan2(p.x - this.pos.x, p.z - this.pos.z)) * Math.min(1, dt * 9) }
+    else if (this.beat) this.yaw = this.beat.yaw
     else if (this.seated) this.yaw = this.seated.yaw
     else if (this.activity === 'cricket') this.yaw = this.bat.role === 'bat' ? Math.PI + 0.9 : 0
     else if (this.activity === 'badminton') this.yaw += turn(this.yaw, this.shuttle.side > 0 ? Math.PI : 0) * Math.min(1, dt * 10)
     else if (this.activity === 'basketball' && this.hoop.charging) { const h = this.hoop.target(this.look.yaw, this.pos); this.yaw += turn(this.yaw, Math.atan2(h.x - this.pos.x, h.z - this.pos.z)) * Math.min(1, dt * 14) }
-    else if (this.vel.lengthSq() > 0.05) this.yaw += turn(this.yaw, Math.atan2(this.vel.x, this.vel.z)) * Math.min(1, dt * 11)
+    else if (this.vel.lengthSq() > 0.05) this.yaw += turn(this.yaw, Math.atan2(wish.lengthSq() ? wish.x : this.vel.x, wish.lengthSq() ? wish.z : this.vel.z)) * Math.min(1, dt * (this.vel.lengthSq() > 16 ? 6.5 : 9))
     const h = this.hero
     if (!h) return
     h.root.position.copy(this.pos); h.root.rotation.y = this.yaw
     const b = this.beat
-    let speed = Math.hypot(this.vel.x, this.vel.z)
+    let speed = rode || Math.hypot(this.vel.x, this.vel.z)
     h.anim = 'idle'; h.phase = 0
     if (b) { h.anim = b.anim; h.phase = b.activity === 'weights' ? Math.sin(Math.min(1, b.pulse) * Math.PI) : 0; if (b.activity === 'treadmill') { speed = 1.4 + b.pace * 4; h.anim = 'idle' } }
     else if (this.seated) h.anim = 'sit'
@@ -788,8 +949,34 @@ export class Game {
     else if (this.activity === 'basketball' && (this.hoop.charging || (this.hoop.shots && this.hoop.ball.bounces === 0 && !this.hoop.ball.held))) { h.anim = 'throw'; h.phase = this.hoop.charging ? 0.25 : 1 }
     else if (this.activity === 'cricket') { if (this.bat.role === 'bat') { h.anim = 'bat'; h.phase = Math.max(0, this.bat.swing) } else if (this.bat.charging) { h.anim = 'throw'; h.phase = this.bat.charge } }
     else if (this.activity === 'badminton' && this.shuttle.swing < 1) { h.anim = 'swing'; h.phase = this.shuttle.swing }
-    else if (this.holding > 0) h.anim = 'work'
+    else if (this.activity === 'football' && (this.foot.charging || this.kicked < 1)) { h.anim = 'kick'; h.phase = this.foot.charging ? 0 : this.kicked }
+    else if (this.holding > 0) h.anim = this.job?.id === 'pick-litter' ? 'pick' : 'work'
+    this.kicked = Math.min(9, this.kicked + dt / 0.42)
+    // The dribbling hand follows the ball down and up again
+    const ball = this.hoop.ball, dribble = this.activity === 'basketball' && ball.held && this.mineBall && !this.hoop.charging
+    if (!PAIRED.has(h.anim)) h.hands.R = dribble ? this.palm.set(ball.p.x, Math.max(this.pos.y + 0.82, ball.p.y + 0.13), ball.p.z) : undefined
+    h.gaze = !this.beat && !this.seated && !this.emote && this.activity !== 'cricket' ? clamp(turn(this.yaw, this.look.yaw), -1, 1) * (Math.abs(turn(this.yaw, this.look.yaw)) > 2.2 ? 0 : 1) : 0
+    h.ground = this.floor || this.activity === 'badminton' ? undefined : floorAt
     h.update(dt, speed, this.air)
+    if (h.steps !== this.tread) { this.tread = h.steps; if (speed > 0.5 && !b) { const soft = this.pos.y < -0.2; this.sound.step(speed, soft); if (soft && speed > 2.5) this.puff() } }
+  }
+  private palm = new THREE.Vector3()
+  /** A little dust behind each running step on the earth ground. */
+  private puff() {
+    let d = this.dust.find((q) => q.t >= 1)
+    if (!d) {
+      if (this.dust.length >= 10) return
+      dustMap ??= canvasTexture(64, 64, (c) => { const g = c.createRadialGradient(32, 32, 2, 32, 32, 31); g.addColorStop(0, 'rgba(214,176,140,.75)'); g.addColorStop(1, 'rgba(214,176,140,0)'); c.fillStyle = g; c.fillRect(0, 0, 64, 64) })
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshLambertMaterial({ map: dustMap, transparent: true, depthWrite: false }))
+      this.scene.add(m); this.dust.push((d = { m, t: 1 }))
+    }
+    d.t = 0; d.m.visible = true; d.m.position.set(this.pos.x - Math.sin(this.yaw) * 0.25, this.pos.y + 0.1, this.pos.z - Math.cos(this.yaw) * 0.25)
+  }
+  private settle(dt: number) {
+    for (const d of this.dust) {
+      if (d.t >= 1) continue
+      d.t += dt / 0.7; d.m.visible = d.t < 1; d.m.position.y += dt * 0.35; d.m.scale.setScalar(0.25 + d.t * 0.7); (d.m.material as THREE.MeshLambertMaterial).opacity = (1 - d.t) * 0.55; d.m.quaternion.copy(this.camera.quaternion)
+    }
   }
   private carry(p: Person | undefined, bar: THREE.Object3D) {
     const l = p?.bone('L_Hand'), r = p?.bone('R_Hand')
@@ -840,7 +1027,7 @@ export class Game {
     // Football
     const team = A === 'football' ? this.human('football') : []
     this.pass(this.foot.update(dt, this.pos, this.vel, playing && A === 'football', !team.length))
-    if (this.bowler && playing && A === 'football' && !team.length) { const k = this.bowler; k.root.visible = true; k.root.position.copy(this.foot.keeper); k.root.rotation.y = Math.PI; k.anim = this.foot.note === 'Saved' ? 'cheer' : 'idle'; k.update(dt, 0) }
+    if (this.bowler && playing && A === 'football' && !team.length) { const k = this.bowler; k.root.visible = true; k.root.position.copy(this.foot.keeper); k.root.rotation.y = Math.PI; k.anim = this.foot.note === 'Saved' ? 'clap' : 'idle'; const near = this.foot.ball.p.distanceTo(k.root.position) < 4 && this.foot.ball.v.lengthSq() > 9; k.hands.L = k.hands.R = near ? this.foot.ball.p : undefined; k.update(dt, 0); k.hands = {} }
     // Badminton
     const duo = A === 'badminton' ? this.human('badminton') : []
     this.pass(this.shuttle.update(dt, playing && A === 'badminton', duo.length > 0))
@@ -870,17 +1057,24 @@ export class Game {
   private npc(dt: number) {
     for (const n of this.npcs) {
       const r = n.p.root, far = r.position.distanceToSquared(this.camera.position)
-      r.visible = far < 130 * 130
+      r.visible = far < (n.near ?? 130) ** 2
       if (!r.visible && !n.path) continue
       let speed = 0
-      if (n.path) {
+      if (n.act && performance.now() > n.act.until) n.act = undefined
+      if (n.act || (n.path && this.beside?.npc === n)) { const face = n.act ? n.turn : Math.atan2(this.pos.x - r.position.x, this.pos.z - r.position.z); r.rotation.y += turn(r.rotation.y, face) * Math.min(1, dt * 7); n.p.anim = n.act?.anim ?? 'idle' }
+      else if (n.path) {
         const [x, z] = n.path[n.i], dx = x - r.position.x, dz = z - r.position.z, d = Math.hypot(dx, dz)
         if (n.pause > 0) { n.pause -= dt; n.p.anim = n.anim }
         else if (d < 0.4) { n.i = (n.i + 1) % n.path.length; n.pause = n.anim === 'work' ? 14 : 4 }
         else { speed = 1.25; n.p.anim = 'idle'; r.position.x += (dx / d) * speed * dt; r.position.z += (dz / d) * speed * dt; r.position.y = floorAt(r.position.x, r.position.z); r.rotation.y += turn(r.rotation.y, Math.atan2(dx, dz)) * Math.min(1, dt * 4) }
       }
+      else { n.p.anim = n.anim; r.rotation.y += turn(r.rotation.y, n.yaw) * Math.min(1, dt * 5) }
+      // People glance at a player who comes close
+      const look = turn(r.rotation.y, Math.atan2(this.pos.x - r.position.x, this.pos.z - r.position.z))
+      n.p.gaze = r.position.distanceToSquared(this.pos) < 20 && Math.abs(look) < 1.5 && !speed ? clamp(look, -1, 1) : 0
       if (n.anim === 'lift') n.p.phase = Math.max(0, Math.sin(wind.value * 1.4))
       // Distant people update less often
+      n.p.ground = far < 200 && n.path ? floorAt : undefined
       if (far < 1600 || this.frame % 3 === 0) n.p.update(far < 1600 ? dt : dt * 3, speed)
     }
   }
@@ -900,6 +1094,7 @@ export class Game {
       o.person.phase = p.anim === 'lift' ? Math.max(0, Math.sin(o.phase * 2.2)) : 1
       if (p.anim === 'walk' || p.anim === 'run') o.person.anim = 'idle'
       const far = o.pos.distanceToSquared(this.camera.position)
+      o.person.ground = far < 200 && Math.abs(floorAt(o.pos.x, o.pos.z) - o.pos.y) < 0.6 ? floorAt : undefined
       if (far < 2500 || this.frame % 3 === 0) o.person.update(far < 2500 ? dt : dt * 3, p.activity === 'treadmill' ? 3.6 : speed > 0.25 ? speed : 0, p.anim === 'jump')
     }
   }
@@ -909,7 +1104,7 @@ export class Game {
     if (now - this.lastSend < (moving || this.air ? 250 : 2500) && !(this.sent !== this.hero.anim)) return
     if (now - this.lastSend < 200) return
     this.lastSend = now; this.sent = this.hero.anim
-    const a = this.hero.anim, anim = this.air ? 'jump' : moving ? (speed > 2.6 ? 'run' : 'walk') : a === 'work' ? 'sweep' : a === 'bat' || a === 'swing' || a === 'throw' ? 'throw' : a === 'lift' || a === 'sit' || a === 'wave' ? a : 'idle'
+    const a = this.hero.anim, anim: LiveState['anim'] = this.air ? 'jump' : moving ? (speed > 2.6 ? 'run' : 'walk') : a === 'work' ? 'sweep' : a === 'bat' || a === 'swing' || a === 'throw' ? 'throw' : SHOWN.has(a) ? (a as LiveState['anim']) : 'idle'
     const r = (v: number) => Math.round(v * 100) / 100
     this.live.send({ x: r(this.pos.x), y: r(this.pos.y), z: r(this.pos.z), yaw: r(this.yaw), anim, activity: this.activity })
   }
@@ -935,6 +1130,12 @@ export class Game {
       return
     }
     if (this.hero) this.hero.root.visible = true
+    if (this.ride) {
+      // Watches the doors from across the gallery, on whichever floor the lift is
+      const l = liftAt(this.ride.block)!, y = this.floor * STOREY
+      c.position.set(l.x + 0.55, y + 1.75, l.z + 3); c.lookAt(l.x - 0.05, y + 1.15, l.z - 0.4); this.cam = 2.4
+      return
+    }
     const room = this.indoors(placeAt(this.pos.x, this.pos.z).id), y = this.look.yaw, pitchA = this.look.pitch
     let dist = room ? Math.min(this.look.dist, 2.5) : this.look.dist, side = 0.42, up = 1.55
     if (this.activity === 'cricket') { dist = 3.1; side = this.bat.role === 'bat' ? 0.55 : 0.5; up = 1.75 }
@@ -944,8 +1145,14 @@ export class Game {
     const pivot = new THREE.Vector3(this.pos.x, this.pos.y + up, this.pos.z)
     side = Math.min(side, Math.max(0, this.hit.ray(pivot, r, side + 0.2) - 0.2)); pivot.addScaledVector(r, side)
     const back = f.clone().negate(), clear = Math.max(0.5, this.hit.ray(pivot, back, dist + 0.25) - 0.25)
-    this.cam += (Math.min(dist, clear) - this.cam) * (clear < this.cam ? 1 : Math.min(1, dt * 5))
+    // Pillars and posts beside the line of sight draw the camera in gently, walls behind it at once
+    const near = Math.min(...[-0.42, 0.42].map((s) => Math.max(0.9, this.hit.ray(pivot, back.clone().multiplyScalar(dist).addScaledVector(r, s).normalize(), dist) - 0.2)))
+    this.cam = Math.min(clear, this.cam + (Math.min(dist, clear, near) - this.cam) * Math.min(1, dt * 5))
     c.position.copy(pivot).addScaledVector(back, this.cam)
+    // A sprint widens the view slightly, and each stride nudges it
+    const fast = clamp((Math.hypot(this.vel.x, this.vel.z) - 3.4) / 2.6, 0, 1); this.wide += (fast - this.wide) * Math.min(1, dt * 4)
+    const fov = (c.aspect < 1 ? 68 : 55) + this.wide * 6
+    if (Math.abs(c.fov - fov) > 0.02) { c.fov = fov; c.updateProjectionMatrix() }
     const g = heightAt(c.position.x, c.position.z) + 0.25
     if (c.position.y < g) c.position.y = g
     if (this.floor) c.position.y = clamp(c.position.y, this.pos.y + 0.3, this.pos.y + STOREY - 0.5)
@@ -953,13 +1160,17 @@ export class Game {
     if (this.hero) this.hero.root.visible = this.cam > 0.75
   }
   private cam = 3.4
+  /** E went down since the last look, so a quick tap counts even if it is already up. */
+  private tapped = false
   private hud(_id: PlaceId, name: string, now: number) {
     const u: Partial<Ui> = { place: name, clock: clockText(this.day.hour), night: this.day.night > 0.5, fps: Math.min(60, Math.round(1000 / this.slow)) }
     if (this.toastUntil && now > this.toastUntil) { this.toastUntil = 0; u.toast = '' }
     if (this.ui.phase === 'play') {
       let best: Act | undefined, score = 1
       if (!this.ui.panel && !this.ui.paint) for (const a of this.acts()) { const d = Math.hypot(a.x - this.pos.x, a.z - this.pos.z) / a.r; if (d < 1 && (a.hold ? d - 1 : d) < score) { score = a.hold ? d - 1 : d; best = a } }
-      if (this.keys.has('KeyE') && best) {
+      const use = this.keys.has('KeyE') || this.tapped
+      this.tapped = false
+      if (use && best) {
         if (best.hold) { this.holding += 0.09; if (this.holding >= best.hold) { this.holding = 0; this.keys.delete('KeyE'); best.run() } }
         else { this.keys.delete('KeyE'); best.run(); best = undefined }
       } else this.holding = 0
@@ -967,6 +1178,7 @@ export class Game {
       const c = this.job && chores.find((q) => q.id === this.job!.id)
       u.job = c ? { name: c.name, done: this.job!.done.size, total: c.spots.length } : null
       u.sport = this.board()
+      u.near = this.look4()
     }
     this.set(u)
   }
@@ -996,6 +1208,12 @@ export class Game {
     this.listeners.clear()
   }
 }
+
+/** Someone who belongs to the campus. act is a reply to a player, which ends by itself. */
+type Npc = { p: Person; name: string; path?: [number, number][]; i: number; pause: number; anim: Anim; near?: number; yaw: number; turn: number; act?: { anim: Anim; until: number } }
+let dustMap: THREE.Texture | undefined
+/** Clubs with someone at the stall. A person at every stall would cost too much drawing. */
+const SPOKEN = ['akriti', 'luminous', 'the-lexis', 'innovative']
 
 function tag(name: string) {
   const c = document.createElement('canvas'); c.width = 384; c.height = 72

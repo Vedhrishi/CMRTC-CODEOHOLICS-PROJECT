@@ -1,7 +1,7 @@
 import { call, type Character } from './client'
 
 export type VenueId =
-  | 'gate' | 'block-a' | 'block-b' | 'block-c' | 'auditorium' | 'library' | 'gym' | 'canteen' | 'ground' | 'court'
+  'gate' | 'block-a' | 'block-b' | 'block-c' | 'auditorium' | 'library' | 'gym' | 'canteen' | 'ground' | 'court'
 export type Setting = 'game' | 'college' | 'both'
 /** An event or a notice. Times are in milliseconds. A notice is shown from starts to ends. */
 export type Post = {
@@ -24,6 +24,10 @@ export type Post = {
   pinned: boolean
   state: 'waiting' | 'returned' | 'published' | 'cancelled'
   reason: string
+  /** No new sign-ups. */
+  closed: boolean
+  /** The organisers took this player off the event. */
+  removed: boolean
   changed: number
   going: number
   waitlist: number
@@ -44,7 +48,16 @@ export type News = {
   /** Up to 6 current items for the notice boards, most important first. */
   board: Pick<Post, 'id' | 'kind' | 'title' | 'by' | 'starts' | 'ends' | 'place'>[]
   /** Events happening now. x and z are null for places the game does not have yet. */
-  live: { id: string; title: string; by: string; place: VenueId; x: number | null; z: number | null; setting: Setting; ends: number }[]
+  live: {
+    id: string
+    title: string
+    by: string
+    place: VenueId
+    x: number | null
+    z: number | null
+    setting: Setting
+    ends: number
+  }[]
 }
 export type Person = {
   id: string
@@ -73,6 +86,24 @@ export type People = {
   blocked: { id: string; name: string }[]
   found: Person[]
 }
+export type DeskPost = Post & {
+  author: string
+  signups: { id: string; name: string; waiting: boolean; came: boolean; department: string | null; year: string }[]
+  turnedAway: { id: string; name: string }[]
+}
+/** What someone who may post works with. */
+export type Desk = {
+  admin: boolean
+  /** Club posts wait for an admin. */
+  clubApproval: boolean
+  /** The address of each club or department, by group id. Empty unless this is an admin. */
+  emails: Record<string, string>
+  groups: { id: string; name: string; kind: Post['from'] }[]
+  venues: { id: string; name: string; level: number; built: boolean }[]
+  posts: DeskPost[]
+  posters: { player: string; name: string; group: string; groupName: string }[]
+  reports: { player: string; name: string; status: string; reports: { by: string; reason: string; at: number }[] }[]
+}
 export type FriendAction = 'add' | 'remove' | 'block' | 'unblock'
 export type Profile = { about: string; department: string; year: string; link: string }
 
@@ -81,6 +112,11 @@ export const news = () => call<News>('news')
 
 /** Everything the Hub needs, so the practice version can pass its own. */
 export type Social = {
+  /** Set by the practice version, which has no server and no dashboard. */
+  practice?: boolean
+  desk(): Promise<Desk>
+  /** Changes to posts and sign-ups: post, post_state, post_signups or signup. */
+  manage(name: string, args: Record<string, unknown>): Promise<unknown>
   posts(): Promise<{ posts: Post[]; canPost: boolean; at: number }>
   /** Marks one list as read. at is what posts() returned with it. */
   seen(kind: Post['kind'], at: number): Promise<unknown>
@@ -92,6 +128,8 @@ export type Social = {
   report(id: string, reason: string): Promise<unknown>
 }
 export const social: Social = {
+  desk: () => call('desk'),
+  manage: (name, args) => call(name, args),
   posts: () => call('posts'),
   seen: (kind, at) => call('seen', { kind, at }),
   go: (post, going) => call('go', { post, going }),
@@ -103,13 +141,17 @@ export const social: Social = {
 }
 
 const zone = { hour: 'numeric', minute: '2-digit' } as const
-const day = (t: number) =>
-  new Date(t).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })
+const day = (t: number) => new Date(t).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })
 const clock = (t: number) => new Date(t).toLocaleTimeString('en-IN', zone)
 export const dayOf = (t: number, now = Date.now()) =>
   day(t) === day(now) ? 'Today' : day(t) === day(now + 86400000) ? 'Tomorrow' : day(t)
 export const span = (p: { starts: number; ends: number }) =>
-  dayOf(p.starts) + ', ' + clock(p.starts) + ' to ' + (day(p.starts) === day(p.ends) ? '' : day(p.ends) + ', ') + clock(p.ends)
+  dayOf(p.starts) +
+  ', ' +
+  clock(p.starts) +
+  ' to ' +
+  (day(p.starts) === day(p.ends) ? '' : day(p.ends) + ', ') +
+  clock(p.ends)
 export const settings: Record<Setting, string> = {
   game: 'In the game',
   college: 'At the real college',

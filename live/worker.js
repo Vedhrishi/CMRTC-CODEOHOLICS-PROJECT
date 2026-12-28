@@ -7,7 +7,8 @@ const TICK = 200 // everyone's movement goes out together, five times a second
 const FULL = 60
 const WAITING = 100 // connections that have not finished signing in
 const SPEED = 12 // metres a second; sprinting is 7.5
-const anims = new Set(['idle', 'walk', 'run', 'jump', 'wave', 'sit', 'lift', 'sweep', 'throw'])
+const anims = new Set(['idle', 'walk', 'run', 'jump', 'wave', 'sit', 'lift', 'sweep', 'throw', 'clap', 'cheer', 'dance', 'laugh', 'stretch', 'talk', 'shake', 'five', 'bump'])
+const greets = new Set(['shake', 'five', 'bump', 'dance'])
 const activities = new Set(['cricket', 'football', 'basketball', 'badminton', 'weights', 'treadmill', 'spot', 'study', 'class'])
 const walls = new Set(['wall-gate', 'wall-east', 'wall-court', 'wall-block-a'])
 const near = (n, a, b) => (Number.isFinite(n) && n >= a && n <= b ? Math.round(n * 100) / 100 : undefined)
@@ -23,6 +24,7 @@ export function readEvent(e) {
     const text = e.text.replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim().slice(0, 120)
     return text ? { type: 'chat', text } : undefined
   }
+  if (e?.type === 'greet' && greets.has(e.act) && typeof e.to === 'string' && e.to.length <= 64) return { type: 'greet', to: e.to, act: e.act, ok: e.ok === true }
   if (e?.type === 'paint' && walls.has(e.wall)) return { type: 'paint', wall: e.wall }
   if (e?.type === 'ball' && ['cricket', 'football', 'basketball', 'badminton'].includes(e.sport)) {
     const n = all([
@@ -122,7 +124,8 @@ export class Campus extends DurableObject {
       else if (m?.k === 'e') {
         const event = readEvent(m.event)
         if (!event || now < (p.next[event.type] || 0)) return
-        p.next[event.type] = now + { chat: 1000, paint: 10000, ball: 100 }[event.type]
+        if (event.type === 'greet' && (event.to === p.id || !this.players.get(event.to)?.shown)) return
+        p.next[event.type] = now + { chat: 1000, paint: 10000, ball: 100, greet: 500 }[event.type]
         this.send({ k: 'event', event: { ...event, from: p.id } })
       }
     })
