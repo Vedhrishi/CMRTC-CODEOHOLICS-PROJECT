@@ -21,3 +21,6 @@ F greets the closest person. Campus people answer at once; another player sees a
 The seating steps drop 1.92 m from the drive to the ground in six steps. Their height is a guess, since the recording is aerial.
 
 `public/game/people/moves.glb` holds the recorded movements. `people.ts` blends them by speed and places the feet on steps. The recording sets the outside colours and the college's public tour sets the interiors.
+
+The CodeOHolics members room (`members.ts`) is behind the stage in Block B, through a double door in the courtyard's back wall. Anyone can walk in. An admin approves members under "Members room" on the dashboard, and each member can then write their own name on one of 40 seats, for good. The database enforces this (`202612280013_members.sql`, checked by `supabase/members_check.sql`). In the practice game everyone is a member. The room's place and size are a guess.
+
