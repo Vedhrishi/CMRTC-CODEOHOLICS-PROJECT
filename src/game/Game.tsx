@@ -7,6 +7,7 @@ import Hub from './Hub'
 import Leaderboard from './Leaderboard'
 import { chores, court, edge, foods, ground, library, gym, canteen, hostel, people, pitch, wings } from './plan'
 import SignIn from './SignIn'
+import { arrival, tidyAddress } from '../client'
 import type { Social } from './social'
 import css from './game.module.css'
 
@@ -64,6 +65,15 @@ function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Soc
     }
     wait(false)
   }, [game, opt.backend])
+  // Back from Google: carry on without a second press. Without a session this opens the sign-in again.
+  const back = useRef(!!arrival && !opt.practice)
+  useEffect(() => {
+    if (ui.phase !== 'title' || !back.current) return
+    back.current = false
+    // Next.js puts the address it started with back while it loads, so clean it once more
+    tidyAddress()
+    enter()
+  }, [ui.phase, enter])
   const touch = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
 
   if (ui.phase === 'loading' || ui.phase === 'title')
