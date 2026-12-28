@@ -88,6 +88,7 @@ export default function Pause({ game, ui, links, touch, signOut }: Props) {
         {page === 'campus' && <>
           {links.map((l) => <Line key={l.panel} onPick={() => out(() => (l.panel === 'people' ? game.showPeople() : game.open(l.panel)))}>{l.name.toLowerCase()}{l.count > 0 && <b>{l.count}</b>}</Line>)}
           {ui.me!.admin && !ui.practice && <Line onPick={() => void window.open('/play/admin', '_blank', 'noreferrer')}>admin</Line>}
+          <Line onPick={() => out(() => game.open('level'))}>level up</Line>
           <Line onPick={back}>back</Line>
         </>}
         {page === 'stats' && <>

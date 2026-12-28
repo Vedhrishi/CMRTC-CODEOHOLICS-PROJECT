@@ -45,3 +45,7 @@ The CodeOHolics members room (`members.ts`) is behind the stage in Block B, thro
 ## Cycles
 
 A 50-place stand runs along the west boundary wall by the gate, with a workshop beside it. Its place is a guess. Anyone rides a college cycle from level 1. From level 2 players design their own and keep a numbered place; when all 50 are taken, a place unused for 30 days passes on. `cycling.ts` has the places, levels and riding, `cycles.ts` draws them and seats the rider, `riding.ts` ties them to the game. Cycles can't go indoors or on the seating steps. Saved designs need `202612280014_cycles.sql`; `supabase/cycles_check.sql` tests it. Other players see riders once the live room is updated, and see them running until then.
+
+## Levelling up
+
+Help has a second tab, "How to level up" (key U, also "level up" under campus life in the Escape menu), and new players get one-time tips. The pay shown is in `src/game/tips.ts`; `tests/tips.test.mjs` fails if it differs from the database, so change both together.

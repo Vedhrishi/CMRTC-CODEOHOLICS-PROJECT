@@ -47,7 +47,7 @@ export const moves: { id: Anim; name: string; ms: number }[] = [
   { id: 'wave', name: 'Wave', ms: 2700 }, { id: 'clap', name: 'Clap', ms: 5000 }, { id: 'cheer', name: 'Cheer', ms: 4800 },
   { id: 'dance', name: 'Dance', ms: 15500 }, { id: 'laugh', name: 'Laugh', ms: 5600 }, { id: 'stretch', name: 'Stretch', ms: 6300 },
 ]
-export type Panel = 'seat' | 'cycle' | 'voice' | 'pause' | 'lift' | 'person' | 'club' | 'moves' | 'food' | 'jobs' | 'board' | 'help' | 'news' | 'people' | 'chat' | 'water' | 'look' | 'mark' | null
+export type Panel = 'seat' | 'cycle' | 'voice' | 'pause' | 'lift' | 'person' | 'club' | 'moves' | 'food' | 'jobs' | 'board' | 'help' | 'level' | 'news' | 'people' | 'chat' | 'water' | 'look' | 'mark' | null
 export type Notice = { title: string; by: string; when?: string }
 export type Ui = {
   phase: Phase; progress: number; me: Player | null; place: string; clock: string; night: boolean
@@ -702,6 +702,7 @@ export class Game {
     if (k === 'KeyT' || k === 'Enter') return this.open('chat')
     if (k === 'KeyK' && this.voice?.ui.ready) return this.open(this.ui.panel === 'voice' ? null : 'voice')
     if (k === 'KeyH') return this.open(this.ui.panel === 'help' ? null : 'help')
+    if (k === 'KeyU') return this.open(this.ui.panel === 'level' ? null : 'level')
     if (k === 'Escape') { if (this.ui.paint) this.endPaint(); else this.open(this.ui.panel ? null : 'pause'); return }
     if (this.ui.panel) return
     if (this.riding.now && this.riding.press(k)) return

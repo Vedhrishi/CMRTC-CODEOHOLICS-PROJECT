@@ -9,6 +9,7 @@ import Leaderboard from './Leaderboard'
 import { chores, foods, library, gym, canteen, people, wings } from './plan'
 import Pause from './Pause'
 import { Chart, WORLD } from './chart'
+import LevelUp, { Tips } from './LevelUp'
 import SignIn from './SignIn'
 import Water from './Water'
 import LinkedIn from './LinkedIn'
@@ -18,6 +19,7 @@ import { arrival, tidyAddress } from '../client'
 import type { Social } from './social'
 import { MicButton, VoicePanel } from './VoicePanel'
 import css from './game.module.css'
+import level from './levelup.module.css'
 
 type Props = Options & { social?: Social; onGame?: (g: Game) => void }
 
@@ -245,16 +247,22 @@ function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Soc
           {me.chores && <p>These are picked for you. New ones come every campus day, or as soon as you finish all of them.</p>}
         </Panel>
       )}
-      {ui.panel === 'help' && (
-        <Panel title="How to play" close={close}>
+      <Tips game={game} ui={ui} touch={touch} />
+      {(ui.panel === 'help' || ui.panel === 'level') && (
+        <Panel title={ui.panel === 'help' ? 'How to play' : 'How to level up'} close={close}>
+          <div className={level.tabs} role="tablist" aria-label="Help">
+            {([['help', 'Controls'], ['level', 'Level up']] as const).map(([id, name]) => <button key={id} role="tab" aria-selected={ui.panel === id} onClick={() => game.open(id)}>{name}</button>)}
+          </div>
+          {ui.panel === 'level' ? <LevelUp me={me} onChores={() => game.open('jobs')} /> : <>
           <ul className={css.keys}>
-            {(touch ? [['Left circle', 'Move, push further to run'], ['Drag', 'Look around'], ['Use', 'Start what is beside you'], ['Greet', 'Greet someone beside you'], ['Emote', 'Wave, clap, dance'], ['Stop', 'End a sport, stand up or get off a cycle']] : [['W A S D', 'Move'], ['Shift', 'Sprint'], ['C', 'Walk slowly'], ['Space', 'Jump'], ['Mouse', 'Look, click to play a shot'], ['E', 'Use or start'], ['Q', 'Stop, stand up or get off'], ['Space', 'Ring the bell on a cycle'], ['F', 'Greet someone beside you'], ['B', 'Emotes, or press 1 to 6'], ['J', 'Chores'], ['Esc', 'Menu, map, save and leave'], ['Tab', 'Leaderboard'], ['N', 'Notice board'], ['P', 'People'], ['M', 'Sound'], ...(ui.practice ? [] : [['T', 'Chat'], ['V', 'Mic on or off'], ['K', 'Voice, teams and muting']]), ['H', 'This help']]).map(([k, t]) => <li key={k + t}><kbd>{k}</kbd> {t}</li>)}
+            {(touch ? [['Left circle', 'Move, push further to run'], ['Drag', 'Look around'], ['Use', 'Start what is beside you'], ['Greet', 'Greet someone beside you'], ['Emote', 'Wave, clap, dance'], ['Stop', 'End a sport, stand up or get off a cycle']] : [['W A S D', 'Move'], ['Shift', 'Sprint'], ['C', 'Walk slowly'], ['Space', 'Jump'], ['Mouse', 'Look, click to play a shot'], ['E', 'Use or start'], ['Q', 'Stop, stand up or get off'], ['Space', 'Ring the bell on a cycle'], ['F', 'Greet someone beside you'], ['B', 'Emotes, or press 1 to 6'], ['J', 'Chores'], ['Esc', 'Menu, map, save and leave'], ['Tab', 'Leaderboard'], ['N', 'Notice board'], ['P', 'People'], ['M', 'Sound'], ...(ui.practice ? [] : [['T', 'Chat'], ['V', 'Mic on or off'], ['K', 'Voice, teams and muting']]), ['U', 'How to level up'], ['H', 'This help']]).map(([k, t]) => <li key={k + t}><kbd>{k}</kbd> {t}</li>)}
           </ul>
           <p>Time on campus earns points. Cricket, football, basketball and badminton pay 5 tokens a minute, which buy food in the canteen. Food restores energy.</p>
           <p>Anyone can ride a cycle from the stand by the gate. From level 2 you can design your own in the workshop beside it, and a place in the stand is kept for you.</p>
           <p>Press L to change your look, three times in all. The wall of remembrance at the south end takes one name plate from you, for good. The library opens at level 2. The gym and the auditorium above the library open at level 3. Blocks A, B and C have club stalls in their courtyards, and stairs and a lift to the upper floors. The CodeOHolics members room is behind the stage in Block B. A campus day lasts 15 minutes.</p>
-          {me.admin && <p><a href="/play/admin">Open the admin page</a></p>}
-          <span className={css.ends}><button className={css.main} onClick={close}>Start walking</button>{opt.signOut && <button onClick={() => void opt.signOut!().then(() => location.reload())}>Sign out</button>}</span>
+          </>}
+          {ui.panel === 'help' && me.admin && <p><a href="/play/admin">Open the admin page</a></p>}
+          <span className={css.ends}><button className={css.main} onClick={close}>Start walking</button>{ui.panel === 'help' && opt.signOut && <button onClick={() => void opt.signOut!().then(() => location.reload())}>Sign out</button>}</span>
         </Panel>
       )}
     </>
