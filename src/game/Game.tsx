@@ -1,8 +1,10 @@
 'use client'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { Food, Rank } from './client'
+import { bays } from './cycling'
 import { Game, greets, moves, type Options, type Ui } from './engine'
 import ClubStall from './ClubStall'
+import CyclePanel from './CyclePanel'
 import Hub from './Hub'
 import Leaderboard from './Leaderboard'
 import { chores, court, edge, foods, ground, library, gym, canteen, hostel, people, pitch, wings } from './plan'
@@ -213,6 +215,7 @@ function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Soc
           </div>
         </Panel>
       )}
+      {ui.panel === 'cycle' && <CyclePanel riding={game.riding} level={me.level} onClose={close} />}
       {ui.panel === 'food' && <Menu game={game} ui={ui} close={close} />}
       {ui.panel === 'jobs' && (
         <Panel title="Chores" close={close}>
@@ -233,9 +236,10 @@ function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Soc
       {ui.panel === 'help' && (
         <Panel title="How to play" close={close}>
           <ul className={css.keys}>
-            {(touch ? [['Left circle', 'Move, push further to run'], ['Drag', 'Look around'], ['Use', 'Start what is beside you'], ['Greet', 'Greet someone beside you'], ['Emote', 'Wave, clap, dance'], ['Stop', 'End a sport or stand up']] : [['W A S D', 'Move'], ['Shift', 'Sprint'], ['C', 'Walk slowly'], ['Space', 'Jump'], ['Mouse', 'Look, click to play a shot'], ['E', 'Use or start'], ['Q', 'Stop or stand up'], ['F', 'Greet someone beside you'], ['B', 'Emotes, or press 1 to 6'], ['J', 'Chores'], ['Tab', 'Leaderboard'], ['N', 'Notice board'], ['P', 'People'], ['M', 'Sound'], ...(ui.practice ? [] : [['T', 'Chat'], ['V', 'Mic on or off'], ['K', 'Voice, teams and muting']]), ['H', 'This help']]).map(([k, t]) => <li key={k}><kbd>{k}</kbd> {t}</li>)}
+            {(touch ? [['Left circle', 'Move, push further to run'], ['Drag', 'Look around'], ['Use', 'Start what is beside you'], ['Greet', 'Greet someone beside you'], ['Emote', 'Wave, clap, dance'], ['Stop', 'End a sport, stand up or get off a cycle']] : [['W A S D', 'Move'], ['Shift', 'Sprint'], ['C', 'Walk slowly'], ['Space', 'Jump'], ['Mouse', 'Look, click to play a shot'], ['E', 'Use or start'], ['Q', 'Stop, stand up or get off'], ['Space', 'Ring the bell on a cycle'], ['F', 'Greet someone beside you'], ['B', 'Emotes, or press 1 to 6'], ['J', 'Chores'], ['Tab', 'Leaderboard'], ['N', 'Notice board'], ['P', 'People'], ['M', 'Sound'], ...(ui.practice ? [] : [['T', 'Chat'], ['V', 'Mic on or off'], ['K', 'Voice, teams and muting']]), ['H', 'This help']]).map(([k, t]) => <li key={k}><kbd>{k}</kbd> {t}</li>)}
           </ul>
           <p>Time on campus earns points. Cricket, football, basketball and badminton pay 5 tokens a minute, which buy food in the canteen. Food restores energy.</p>
+          <p>Anyone can ride a cycle from the stand by the gate. From level 2 you can design your own in the workshop beside it, and a place in the stand is kept for you.</p>
           <p>The library opens at level 2 and the gym at level 3. Blocks A, B and C have club stalls in their courtyards, and stairs and a lift to the upper floors. A campus day lasts 15 minutes.</p>
           {me.admin && <p><a href="/play/admin">Open the admin page</a></p>}
           <span className={css.ends}><button className={css.main} onClick={close}>Start walking</button>{opt.signOut && <button onClick={() => void opt.signOut!().then(() => location.reload())}>Sign out</button>}</span>
@@ -357,6 +361,7 @@ function Map({ game }: { game: Game }) {
       rect([court.x - court.w / 2, court.x + court.w / 2, court.z - court.l / 2, court.z + court.l / 2], '#3f8f7d')
       rect([pitch.x - 1.5, pitch.x + 1.5, pitch.z - 10, pitch.z + 10], '#d9c9a0')
       for (const w of wings) rect(w.rect, '#eef0f1')
+      for (const b of bays) rect([b.x0, b.x1, -3, -0.4], '#f3c04a')
       rect(library, '#3b78c4'); rect(gym, '#a1503a'); rect(canteen, '#c9c2b0'); rect(hostel, '#8aa0b4')
       c.strokeStyle = '#2b2f2c'; c.lineWidth = 1.2; c.strokeRect(edge[0], edge[2], edge[1] - edge[0], edge[3] - edge[2])
       for (const [px, pz] of peers) { c.fillStyle = '#7fd0ff'; c.beginPath(); c.arc(px, pz, 1.9, 0, 7); c.fill() }
@@ -388,13 +393,13 @@ function Touch({ game, ui }: { game: Game; ui: Ui }) {
     <div className={css.touch}>
       <div ref={pad} role="application" aria-label="Move" className={css.pad} onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); go(e) }} onPointerMove={(e) => e.buttons && go(e)} onPointerUp={end} onPointerCancel={end}><i style={{ transform: `translate(${at[0] * 75}%, ${at[1] * 75}%)` }} /></div>
       <div className={css.taps}>
-        {(ui.sport || ui.prompt?.key === 'Q') && <button {...key('KeyQ')}>Stop</button>}
+        {(ui.sport || ui.prompt?.key === 'Q') && <button {...key('KeyQ')}>{ui.riding ? 'Get off' : 'Stop'}</button>}
         {(ui.sport?.title === 'Batting' || ui.sport?.title === 'Bowling') && <button {...key('KeyR')}>{ui.sport.title === 'Batting' ? 'Bowl' : 'Bat'}</button>}
         {ui.sport && <button {...key('Mouse')}>Play</button>}
         {ui.prompt?.key === 'E' && <button {...key('KeyE')}>Use</button>}
         {ui.near && <button {...key('KeyF')}>Greet</button>}
-        {!ui.sport && <button {...key('KeyB')}>Emote</button>}
-        {!ui.sport && <button {...key('Space')}>Jump</button>}
+        {!ui.sport && !ui.riding && <button {...key('KeyB')}>Emote</button>}
+        {!ui.sport && <button {...key('Space')}>{ui.riding ? 'Bell' : 'Jump'}</button>}
       </div>
     </div>
   )

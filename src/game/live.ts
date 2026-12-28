@@ -3,7 +3,7 @@ import type { Activity, Character, Wall } from './client'
 import { Clock } from './track'
 import type { VoiceMessage } from './voice'
 
-export type Anim = 'idle' | 'walk' | 'run' | 'jump' | 'wave' | 'sit' | 'lift' | 'sweep' | 'throw' | 'clap' | 'cheer' | 'dance' | 'laugh' | 'stretch' | 'talk' | 'shake' | 'five' | 'bump'
+export type Anim = 'idle' | 'walk' | 'run' | 'jump' | 'wave' | 'sit' | 'lift' | 'sweep' | 'throw' | 'clap' | 'cheer' | 'dance' | 'laugh' | 'stretch' | 'talk' | 'shake' | 'five' | 'bump' | 'ride'
 /** Things two people do together. */
 export type Greet = 'shake' | 'five' | 'bump' | 'dance'
 export type LiveState = {
@@ -56,6 +56,7 @@ export function joinLive({
     empty: ReturnType<typeof setTimeout> | undefined,
     ready = false,
     done = false,
+    rides = false,
     opening = false,
     tries = 0,
     last = 0,
@@ -69,13 +70,15 @@ export function joinLive({
     timer = undefined
     if (!waiting) return
     last = Date.now()
-    post({ k: 's', ...waiting })
+    // A room from before cycles would refuse the whole message, so there a rider is seen running
+    post({ k: 's', ...waiting, ...(waiting.anim === 'ride' && !rides ? { anim: 'run' } : {}) })
     waiting = undefined
   }
   function receive(raw: string) {
-    const m = JSON.parse(raw) as Batch | { k: 'ready' } | { k: 'event'; event: LiveEvent & { from: string } } | ({ k: 'v' } & VoiceMessage)
+    const m = JSON.parse(raw) as Batch | { k: 'ready'; ride?: boolean } | { k: 'event'; event: LiveEvent & { from: string } } | ({ k: 'v' } & VoiceMessage)
     if (m.k === 'ready') {
       ready = true
+      rides = m.ride === true
       tries = 0
       // The room now sends everyone again, so whoever left meanwhile is dropped
       clearTimeout(empty)

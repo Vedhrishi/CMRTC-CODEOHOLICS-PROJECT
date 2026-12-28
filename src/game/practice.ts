@@ -1,4 +1,5 @@
 import type { Activity, Art, Character, Chore, Drawing, Food, Mark, Me, Rank, Wall } from './client'
+import { extras, OWN_LEVEL, styles, tidy, type Cycle, type CycleDesign } from './cycling'
 import { chores, foods, levelFor, placeAt } from './plan'
 
 /** The calls the game makes for saved data. client.ts and the practice version both fit it. */
@@ -17,12 +18,14 @@ export type Backend = {
   marks(): Promise<Mark[]>
   leaveMark(m: { text: string; color: string }): Promise<Mark>
   adminMark(slot: number, keep: boolean): Promise<null>
+  cycles(): Promise<Cycle[]>
+  saveCycle(design: CycleDesign): Promise<Cycle[]>
 }
 
 const KEY = 'cmrtc-campus-practice'
 const WEEK = 7 * 864e5
 export type Player = Me
-type Save = Player & { beatAt: number; day: string; art: Drawing[]; mark?: Mark }
+type Save = Player & { beatAt: number; day: string; art: Drawing[]; mark?: Mark; cycle?: CycleDesign }
 
 /** Browser-only version for trying the game without accounts. Nothing here is protected or shared. */
 export function practice(): Backend {
@@ -50,6 +53,7 @@ export function practice(): Backend {
     try { localStorage.setItem(KEY, JSON.stringify(s)) } catch { /* as above */ }
     return { ...s, stats: { ...s.stats }, choresToday: { ...s.choresToday } }
   }
+  const parked = (): Cycle[] => (s.cycle ? [{ id: s.id, name: s.name ?? 'You', slot: 0, design: s.cycle, mine: true }] : [])
   return {
     me: async () => out(),
     join: async (name, character) => { s.name = name.slice(0, 24); s.character = character; return out() },
@@ -102,6 +106,13 @@ export function practice(): Backend {
       return s.mark
     },
     adminMark: async () => null,
+    cycles: async () => parked(),
+    saveCycle: async (design) => {
+      const d = tidy(design), level = levelFor(s.xp), need = Math.max(OWN_LEVEL, styles.find((q) => q.id === d.style)!.level, ...d.extras.map((e) => extras.find((q) => q.id === e)!.level))
+      if (level < need) throw Error(`That opens at level ${need}`)
+      s.cycle = d; out()
+      return parked()
+    },
   }
 }
 export const choreName = (id: string) => chores.find((c) => c.id === id)?.name ?? id

@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { canteen, chores, edge, foods, ground, gym, inside, levelFor, library, GROUND_Y, heightAt, liftAt, noticeBoards, paintWalls, places, placeAt, roundOf, wings, xpFor } from '../src/game/plan.ts'
 import { clubs } from '../src/game/clubs.ts'
+import { COLLEGE, glide, keepOut, SLOTS, slotAt, SPEED, standRect, STARTER, tidy } from '../src/game/cycling.ts'
 import { practice } from '../src/game/practice.ts'
 import { hourAt, sunAt } from '../src/game/sky.ts'
 
@@ -69,4 +70,34 @@ test('every block has a lift inside it, and nothing else does', () => {
 test('each club has its own id', () => {
   assert.equal(clubs[0].id, 'codeoholics')
   assert.equal(new Set(clubs.map((c) => c.id)).size, clubs.length)
+})
+test('the cycle stand has 50 separate places on open, flat ground beside the gate', () => {
+  const at = Array.from({ length: SLOTS }, (_, k) => slotAt(k))
+  assert.equal(at.length, 50)
+  assert.equal(new Set(at.map((s) => s.x.toFixed(2))).size, 50)
+  for (const s of at) {
+    assert.ok(inside(standRect, s.x, s.z) && inside(edge, s.x, s.z) && heightAt(s.x, s.z) === 0)
+    for (const t of [-16, -30, -44, -58]) assert.ok(Math.abs(s.x - t) > 0.6, 'clear of the trees')
+  }
+})
+test('a cycle never outruns the speed limit, turns only as tightly as it can, and brakes to a stop', () => {
+  const r = { yaw: 0, v: 0, steer: 0, lean: 0, pedal: false, brake: false }
+  for (let k = 0; k < 600; k++) { glide(r, { yaw: 0, speed: SPEED.fast }, 1 / 60); assert.ok(r.v <= SPEED.fast + 1e-9 && r.v < 9) }
+  assert.ok(r.v > 7.5)
+  const before = r.yaw
+  glide(r, { yaw: 1.5, speed: SPEED.fast }, 1 / 60)
+  assert.ok(Math.abs(r.yaw - before) < 0.03)
+  for (let k = 0; k < 240; k++) glide(r, null, 1 / 60, true)
+  assert.equal(r.v, 0)
+})
+test('cycles stay out of buildings and off the seating steps', () => {
+  for (const [x, z] of [[40, -30], [-50, -170], [-100, -170], [-15.5, -80], [-60, -151]]) { const p = { x, z }; assert.ok(keepOut(p)); assert.ok(!keepOut({ ...p }, 0.44)) }
+  for (const [x, z] of [[0, -40], [-60, -80], [-50, -8]]) assert.ok(!keepOut({ x, z }))
+})
+test('cycle designs need their level, and anything unknown is dropped', async () => {
+  const b = practice()
+  await b.join('Test Player', { model: 'arjun' })
+  await assert.rejects(b.saveCycle(STARTER), /level 2/)
+  const d = tidy({ style: 'tank', frame: 'red', trim: '#ABCDEF', extras: ['glow', 'rocket'] })
+  assert.deepEqual([d.style, d.frame, d.trim, d.extras], [COLLEGE.style, COLLEGE.frame, '#abcdef', ['glow']])
 })

@@ -1,4 +1,5 @@
 import { cloud } from '../client'
+import type { Cycle, CycleDesign } from './cycling'
 
 export type Activity =
   | 'cricket' | 'football' | 'basketball' | 'badminton' | 'weights' | 'treadmill' | 'spot' | 'study' | 'class'
@@ -110,3 +111,7 @@ export const marks = () => call<Mark[]>('marks')
 export const leaveMark = (m: { text: string; color: string }) => call<Mark>('leave_mark', m)
 /** Admins only. keep false takes a mark down, true puts it back. */
 export const adminMark = (slot: number, keep: boolean) => call<null>('admin_mark', { slot, keep })
+/** Everyone's cycles, with their places in the stand. */
+export const cycles = () => call<Cycle[]>('cycles')
+/** Saves the player's design from level 2, and keeps a place for it the first time. */
+export const saveCycle = (design: CycleDesign) => call<Cycle[]>('save_cycle', { design })

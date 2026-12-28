@@ -8,6 +8,9 @@ import type { Greet, Live, LiveEvent, LiveState, Peer } from './live'
 import { Voice, type VoiceMessage } from './voice'
 import { canvasTexture, shrink, sign, makeMaterials, type Materials } from './materials'
 import { People, Person, type Anim } from './people'
+import { Cycles } from './cycles'
+import { SPEED } from './cycling'
+import { Riding } from './riding'
 import { DELAY, Track } from './track'
 import { benchSeats, chores, edge, floorAt, foods, frontD, frontK, gym, heightAt, inside, noticeBoards, library, paintWalls, people, pitch, placeAt, places, wings, PLINTH, court, gallery, liftAt, goal, STOREY, roundOf, type ChoreId, type PlaceId } from './plan'
 import type { Backend, Player } from './practice'
@@ -37,14 +40,14 @@ export const moves: { id: Anim; name: string; ms: number }[] = [
   { id: 'wave', name: 'Wave', ms: 2700 }, { id: 'clap', name: 'Clap', ms: 5000 }, { id: 'cheer', name: 'Cheer', ms: 4800 },
   { id: 'dance', name: 'Dance', ms: 15500 }, { id: 'laugh', name: 'Laugh', ms: 5600 }, { id: 'stretch', name: 'Stretch', ms: 6300 },
 ]
-export type Panel = 'voice' | 'menu' | 'lift' | 'person' | 'club' | 'moves' | 'food' | 'jobs' | 'board' | 'help' | 'news' | 'people' | 'chat' | null
+export type Panel = 'cycle' | 'voice' | 'menu' | 'lift' | 'person' | 'club' | 'moves' | 'food' | 'jobs' | 'board' | 'help' | 'news' | 'people' | 'chat' | null
 export type Notice = { title: string; by: string; when?: string }
 export type Ui = {
   phase: Phase; progress: number; me: Player | null; place: string; clock: string; night: boolean
   prompt: { key: string; text: string; hold: number } | null; near: string
   toast: string; sport: SportHud | null; job: { name: string; done: number; total: number } | null
   panel: Panel; paint: { wall: string; name: string; color: string; size: number; strokes: number } | null
-  players: number; fps: number; scale: number; locked: boolean; model: string; chat: { from: string; text: string }[]; practice: boolean; sound: boolean; looked: boolean; unread: number; asks: number; live: { title: string; place: string } | null
+  players: number; fps: number; scale: number; locked: boolean; model: string; chat: { from: string; text: string }[]; practice: boolean; sound: boolean; looked: boolean; unread: number; asks: number; riding: boolean; live: { title: string; place: string } | null
 }
 export type Options = {
   signOut?: () => Promise<void>
@@ -70,7 +73,7 @@ const QUALITY = [
 ]
 
 export class Game {
-  ui: Ui = { phase: 'loading', progress: 0, me: null, place: 'Campus', clock: '', night: false, prompt: null, near: '', toast: '', sport: null, job: null, panel: null, paint: null, players: 1, fps: 60, scale: 1, locked: false, model: 'arjun', chat: [], practice: false, sound: true, looked: false, unread: 0, asks: 0, live: null }
+  ui: Ui = { phase: 'loading', progress: 0, me: null, place: 'Campus', clock: '', night: false, prompt: null, near: '', toast: '', sport: null, job: null, panel: null, paint: null, players: 1, fps: 60, scale: 1, locked: false, model: 'arjun', chat: [], practice: false, sound: true, looked: false, unread: 0, asks: 0, riding: false, live: null }
   pos = new THREE.Vector3(0, 0, -4)
   yaw = Math.PI
   hourOverride?: number
@@ -88,14 +91,14 @@ export class Game {
   foot!: Football
   private people: People
   private flora!: Flora
-  private hit!: Colliders
+  hit!: Colliders
   private mats!: Materials
   private loader = new GLTFLoader()
   private listeners = new Set<() => void>()
-  private keys = new Set<string>()
+  keys = new Set<string>()
   private mouse = { down: false, x: 0, y: 0, u: 0, v: 0 }
-  private look = { yaw: Math.PI, pitch: -0.08, dist: 3.4 }
-  private vel = new THREE.Vector3()
+  look = { yaw: Math.PI, pitch: -0.08, dist: 3.4 }
+  vel = new THREE.Vector3()
   private vy = 0
   floor = 0
   private looked = 0
@@ -106,7 +109,7 @@ export class Game {
   private dust: { m: THREE.Mesh; t: number }[] = []
   private moved = 0
   private air = false
-  private hero?: Person
+  hero?: Person
   private npcs: Npc[] = []
   private activity: Activity | null = null
   /** Someone standing close enough to greet. */
@@ -148,7 +151,7 @@ export class Game {
   private frame = 0
   private slow = 16.7
   /** Phones and tablets start with lighter graphics. */
-  private lite = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
+  lite = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
   private tier = this.lite ? 2 : 0
   private late = 0
   private counted = 0
@@ -160,12 +163,13 @@ export class Game {
   private behind = 0
   private toastUntil = 0
   private dead = false
+  riding!: Riding
   private stop: (() => void)[] = []
   private ray = new THREE.Raycaster()
   private title = 0
   private stroke: Art['strokes'][number] | null = null
 
-  constructor(private host: HTMLElement, private opt: Options) {
+  constructor(private host: HTMLElement, public opt: Options) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.shadowMap.enabled = true
@@ -190,6 +194,9 @@ export class Game {
     this.campus = buildCampus(this.mats, this.terrain(tl))
     this.boards()
     this.floods()
+    const cycles = new Cycles(this.mats)
+    this.scene.add(cycles.group); this.campus.boxes.push(...cycles.boxes())
+    this.riding = new Riding(this, cycles)
     this.hit = new Colliders(this.campus.boxes)
     for (const w of wings) for (let f = 0; f < 5; f++) this.doorsTo(w.id, f, 0)
     this.liftDoors.frustumCulled = false; this.scene.add(this.liftDoors)
@@ -437,6 +444,7 @@ export class Game {
   private async play(me: Player) {
     const model = modelOf(me.character)
     if (!this.hero || this.ui.model !== model) await this.dress(model)
+    this.riding.drop(); void this.riding.load()
     this.floor = 0; this.pos.set(0, 0, -4); this.yaw = this.look.yaw = Math.PI
     this.set({ phase: 'play', panel: this.ui.practice || me.points < 1 ? 'help' : null })
     this.connect(me)
@@ -463,10 +471,10 @@ export class Game {
   private take(me: Player) {
     this.offset = me.serverTime - Date.now()
     const old = this.ui.me
-    if (old && me.level > old.level) { const opened = places.filter((p) => p.level > old.level && p.level <= me.level).map((p) => p.name.toLowerCase()); this.say(`Level ${me.level}${opened.length ? `. The ${opened.join(' and ')} ${opened.length > 1 ? 'are' : 'is'} open to you` : ''}`, 6000) }
+    if (old && me.level > old.level) { const opened = places.filter((p) => p.level > old.level && p.level <= me.level).map((p) => p.name.toLowerCase()); this.say(`Level ${me.level}${opened.length ? `. The ${opened.join(' and ')} ${opened.length > 1 ? 'are' : 'is'} open to you` : ''}${old.level < 2 && me.level >= 2 ? '. You can now design your own cycle at the workshop by the gate' : ''}`, 6000) }
     const out = me.status === 'kicked' || me.status === 'banned' || me.status === 'pending'
     if (out && this.live) { this.voice?.stop(); this.voice = undefined; this.live.leave(); this.live = undefined; this.meet([]) }
-    if (out) document.exitPointerLock?.()
+    if (out) { this.riding?.drop(); document.exitPointerLock?.() }
     const back = !out && this.ui.phase === 'removed'
     this.set({ me, ...(out ? { phase: 'removed' as Phase, panel: null } : {}) })
     if (this.campus) for (const k of ['library', 'gym'] as const) { const open = me.level >= places.find((p) => p.id === k)!.level; this.campus.doors[k].forEach((b) => (b.open = open)); this.doors[k].visible = !open }
@@ -493,7 +501,7 @@ export class Game {
       if (![p.x, p.y, p.z, p.yaw].every(Number.isFinite)) continue
       seen.add(p.id)
       const o = this.peers.get(p.id)
-      const spot = { t: p.t, x: p.x, y: clamp(p.y, -5, 30), z: p.z, yaw: p.yaw, moving: p.anim === 'walk' || p.anim === 'run' }
+      const spot = { t: p.t, x: p.x, y: clamp(p.y, -5, 30), z: p.z, yaw: p.yaw, moving: p.anim === 'walk' || p.anim === 'run' || (p.anim === 'ride' && !!o && Math.hypot(p.x - o.peer.x, p.z - o.peer.z) > 0.05) }
       if (o) { o.peer = p; o.track.push(spot); continue }
       const slot = { peer: p, track: new Track() } as Other
       slot.track.push(spot)
@@ -504,7 +512,7 @@ export class Game {
         person.root.add(slot.tag); person.root.position.copy(slot.pos); this.scene.add(person.root); slot.person = person
       })
     }
-    for (const [id, o] of this.peers) if (!seen.has(id)) { o.person?.dispose(); o.bar?.removeFromParent(); this.peers.delete(id) }
+    for (const [id, o] of this.peers) if (!seen.has(id)) { this.riding.gone(id); o.person?.dispose(); o.bar?.removeFromParent(); this.peers.delete(id) }
     this.set({ players: this.peers.size + 1 })
   }
   private hear(e: LiveEvent & { from?: string }) {
@@ -548,6 +556,8 @@ export class Game {
       if (this.ui.phase !== 'play') return
       this.sound.start(); this.inputs++; this.mouse.down = true; this.mouse.x = e.clientX; this.mouse.y = e.clientY
       if (this.ui.paint) { this.point(e); this.spray(true); return }
+      // In the workshop, dragging turns the cycle
+      if (this.ui.panel === 'cycle') return
       if (this.ui.panel) { this.open(null); return }
       if (e.pointerType === 'touch') return
       if (document.pointerLockElement !== el) { try { void Promise.resolve(el.requestPointerLock()).catch(() => {}) } catch { /* dragging still works */ } if (!this.activity) return }
@@ -583,6 +593,7 @@ export class Game {
     if (k === 'KeyH') return this.open(this.ui.panel === 'help' ? null : 'help')
     if (k === 'Escape') { if (this.ui.paint) this.endPaint(); else if (this.ui.panel) this.open(null); return }
     if (this.ui.panel) return
+    if (this.riding.now && this.riding.press(k)) return
     if (k === 'KeyE') this.tapped = true
     if (k === 'KeyM') { this.set({ sound: this.sound.toggle() }); this.voice?.silence(!this.ui.sound); return this.say(this.ui.sound ? 'Sound on' : 'Sound off', 1500) }
     if (k === 'KeyQ') return this.leave()
@@ -591,7 +602,7 @@ export class Game {
     if (k === 'KeyG') return this.act('wave')
     if (k === 'KeyV') return this.voice?.toggle()
     if (k === 'KeyY') return this.voice?.answer(true)
-    if (k === 'KeyB' && !this.activity) return this.open(this.ui.panel === 'moves' ? null : 'moves')
+    if (k === 'KeyB' && !this.activity && !this.riding.now) return this.open(this.ui.panel === 'moves' ? null : 'moves')
     if (/^Digit[1-6]$/.test(k)) return this.act(moves[Number(k[5]) - 1].id)
     if (k === 'Space') {
       if (this.beat || (this.activity && this.activity !== 'basketball' && this.activity !== 'football')) this.action(true)
@@ -635,7 +646,7 @@ export class Game {
   /** Forgets an offer once it runs out, either person walks off or the player starts something else. */
   private stale() {
     const o = this.offer, who = o && this.peers.get(o.from)
-    if (o && (!who?.person || performance.now() > o.until || who.pos.distanceTo(this.pos) > 4 || this.activity || this.beat || this.seated || this.ride)) this.offer = undefined
+    if (o && (!who?.person || performance.now() > o.until || who.pos.distanceTo(this.pos) > 4 || this.activity || this.beat || this.seated || this.ride || this.riding.now)) this.offer = undefined
   }
   /** F: says yes to an offer, or opens the list for the person beside the player. */
   private meetUp() {
@@ -651,7 +662,7 @@ export class Game {
   private greeted(e: { from?: string; to: string; act: Greet; ok: boolean }) {
     const who = this.peers.get(e.from ?? ''), g = greets.find((q) => q.id === e.act), me = this.ui.me
     if (!who?.person || !g || !me || e.to !== me.id || this.blocked.has(e.from!) || who.pos.distanceTo(this.pos) > 4) return
-    if (this.activity || this.beat || this.seated || this.ride) return
+    if (this.activity || this.beat || this.seated || this.ride || this.riding.now) return
     if (!e.ok) { this.offer = { from: e.from!, act: g.id, until: performance.now() + 8000 }; return }
     if (this.asked?.to !== e.from || this.asked!.act !== e.act || performance.now() > this.asked!.until) return
     this.asked = undefined; this.together(who.person, g.id, false, undefined, who)
@@ -659,9 +670,9 @@ export class Game {
   /** The closest person within reach, whether a player or someone who belongs to the campus. */
   private look4() {
     let best: Game['beside'], d = 2.1
-    if (!this.activity && !this.beat && !this.seated && !this.ride && !this.floor)
+    if (!this.activity && !this.beat && !this.seated && !this.ride && !this.riding.now && !this.floor)
       for (const n of this.npcs) { const q = n.p.root.position, r = Math.hypot(q.x - this.pos.x, q.z - this.pos.z); if (n.p.root.visible && r < d && Math.abs(q.y - this.pos.y) < 1.2) { d = r; best = { id: '', name: n.name, person: n.p, npc: n } } }
-    if (!this.activity && !this.beat && !this.seated && !this.ride)
+    if (!this.activity && !this.beat && !this.seated && !this.ride && !this.riding.now)
       for (const o of this.peers.values()) if (o.person && !this.blocked.has(o.peer.id)) { const r = o.pos.distanceTo(this.pos); if (r < d + 0.4) { d = r; best = { id: o.peer.id, name: String(o.peer.name).slice(0, 24), person: o.person } } }
     if (!this.ui.panel) this.beside = best
     this.stale()
@@ -689,7 +700,7 @@ export class Game {
     this.emote = null; this.vel.set(0, 0, 0); this.sound.ding()
   }
   /** In through the doors, up or down, and out again. */
-  private riding(dt: number) {
+  private lifting(dt: number) {
     const r = this.ride!, l = liftAt(r.block)!, gap = 1.1 + Math.abs(r.to - r.from) * 0.4
     r.t += dt; this.inputs = Math.max(this.inputs, 1)
     if (!r.moved && r.t > 2.2) { r.moved = true; this.floor = r.to; this.tread = -1 }
@@ -712,7 +723,7 @@ export class Game {
   /** Plays a gesture until it ends or the player walks off. */
   act(id: Anim) {
     const m = moves.find((q) => q.id === id)
-    if (!m || this.activity || this.beat || this.seated || this.air || this.ui.phase !== 'play') return
+    if (!m || this.riding.now || this.activity || this.beat || this.seated || this.air || this.ui.phase !== 'play') return
     this.meeting = undefined
     this.emote = { anim: id, until: performance.now() + m.ms }
   }
@@ -742,7 +753,7 @@ export class Game {
   // ---------------------------------------------------------------- Things to do
   private acts(): Act[] {
     const a: Act[] = [], me = this.ui.me
-    if (!me || this.activity || this.seated || this.ride) return a
+    if (!me || this.activity || this.seated || this.ride || this.riding.now) return a
     const g = gallery(placeAt(this.pos.x, this.pos.z).id)
     if (g) {
       if (this.floor < 4) a.push({ x: g.up[0], z: g.up[1], r: 1.7, text: `Take the stairs up to floor ${this.floor + 1}`, run: () => this.climb(1) })
@@ -750,6 +761,7 @@ export class Game {
     }
     if (g) { const l = liftAt(placeAt(this.pos.x, this.pos.z).id)!; a.push({ x: l.x, z: l.z + 0.8, r: 1.15, text: 'Use the lift', run: () => this.open('lift') }) }
     if (this.floor) return a
+    a.push(...this.riding.acts())
     for (const [id, x, z] of [['library', -51, frontD + 0.6], ['gym', (gym[0] + gym[1]) / 2, frontK + 0.8]] as const) {
       const need = places.find((p) => p.id === id)!
       if (me.level < need.level) a.push({ x, z, r: 3, text: `The ${id} opens at level ${need.level}. You are level ${me.level}`, run: () => this.say('Do chores, sport and classes to level up'), blocked: true })
@@ -988,6 +1000,7 @@ export class Game {
     this.hands()
     this.settle(dt)
     this.others(dt)
+    this.riding.update(dt)
     this.play2(dt)
     this.view(dt)
     const focus = phase === 'play' || phase === 'pick' ? (phase === 'play' ? this.pos : new THREE.Vector3(5, 0, -71)) : this.camera.position
@@ -1059,6 +1072,7 @@ export class Game {
         if ((this.moved += dt) > 0.5) { this.moved = 0; this.inputs++ }
         const a = this.look.yaw + Math.atan2(-sx, fy); wish.set(Math.sin(a), 0, Math.cos(a)).multiplyScalar(k.has('ShiftLeft') || k.has('ShiftRight') ? 6 : k.has('KeyC') ? 1.45 : !f && !s ? (push > 0.97 ? 6 : 1.2 + push * 2.2) : 3.2) }
     }
+    if (this.riding.now) { this.emote = null; this.riding.move(dt, wish.lengthSq() ? { yaw: Math.atan2(wish.x, wish.z), speed: wish.length() > 5 ? SPEED.fast : wish.length() < 1.6 ? SPEED.easy : SPEED.ride } : null); return }
     // Slow down to turn round, then take a few steps to reach full speed
     if (wish.lengthSq()) wish.multiplyScalar(0.3 + 0.7 * Math.max(0, Math.cos(turn(this.yaw, Math.atan2(wish.x, wish.z)))))
     this.vel.lerp(wish, 1 - Math.exp(-dt * (this.air ? 1.5 : wish.lengthSq() > this.vel.lengthSq() ? 5.5 : 8)))
@@ -1072,7 +1086,7 @@ export class Game {
       // The other player walked off
       if (mate.other && performance.now() > mate.start + 1200 && (mate.other.peer.anim === 'walk' || mate.other.peer.anim === 'run')) this.emote = null
     }
-    if (this.ride) rode = this.riding(dt)
+    if (this.ride) rode = this.lifting(dt)
     else if (this.beat) this.pos.copy(this.beat.at)
     else if (this.seated) this.pos.copy(this.seated.at)
     else {
@@ -1268,6 +1282,8 @@ export class Game {
       // Their own copy ends a moment later than this one, and starts a moment later too
       else if (o.met && performance.now() < o.met && PAIRED.has(p.anim as Anim)) o.person.anim = 'idle'
       if (pact) o.met = this.emote!.until + 2500
+      // Older versions of the game show a rider as someone running
+      if (this.riding.peer(p.id, o.person, p.anim === 'ride', o.pos, o.yaw, speed, dt)) { o.person.ground = undefined; o.person.gaze = 0; o.person.update(dt, 0); continue }
       const far = o.pos.distanceToSquared(this.camera.position)
       o.person.ground = far < 200 && Math.abs(floorAt(o.pos.x, o.pos.z) - o.pos.y) < 0.6 ? floorAt : undefined
       if (far < 2500 || this.frame % 3 === 0) o.person.update(far < 2500 ? dt : dt * 3, p.activity === 'treadmill' ? 3.6 : speed > 0.25 ? speed : 0, p.anim === 'jump')
@@ -1276,10 +1292,11 @@ export class Game {
   private send(now: number) {
     if (!this.live || !this.hero) return
     const speed = this.vel.length(), moving = speed > 0.2
-    const a = this.hero.anim, anim: LiveState['anim'] = this.air ? 'jump' : moving ? (speed > 2.6 ? 'run' : 'walk') : a === 'work' ? 'sweep' : a === 'bat' || a === 'swing' || a === 'throw' ? 'throw' : SHOWN.has(a) ? (a as LiveState['anim']) : 'idle'
+    const a = this.hero.anim, anim: LiveState['anim'] = this.riding.now ? 'ride' : this.air ? 'jump' : moving ? (speed > 2.6 ? 'run' : 'walk') : a === 'work' ? 'sweep' : a === 'bat' || a === 'swing' || a === 'throw' ? 'throw' : SHOWN.has(a) ? (a as LiveState['anim']) : 'idle'
     // Starting, stopping and new moves go out at once, so nobody is seen gliding on
-    if (now - this.lastSend < (this.sent !== anim ? 200 : moving || this.air ? 250 : 2500)) return
-    this.lastSend = now; this.sent = anim
+    const state = anim + (anim === 'ride' && moving ? '+' : '')
+    if (now - this.lastSend < (this.sent !== state ? 200 : moving || this.air ? 250 : 2500)) return
+    this.lastSend = now; this.sent = state
     const r = (v: number) => Math.round(v * 100) / 100
     this.live.send({ x: r(this.pos.x), y: r(this.pos.y), z: r(this.pos.z), yaw: r(this.yaw), anim, activity: this.activity })
   }
@@ -1304,6 +1321,7 @@ export class Game {
       if (this.hero) this.hero.root.visible = false
       return
     }
+    if (this.ui.panel === 'cycle') { this.riding.film(c); this.cam = 2.4; return }
     if (this.hero) this.hero.root.visible = true
     if (this.ride) {
       // Watches the doors from across the gallery, on whichever floor the lift is
@@ -1316,6 +1334,7 @@ export class Game {
     if (this.activity === 'cricket') { dist = 3.1; side = this.bat.role === 'bat' ? 0.55 : 0.5; up = 1.75 }
     if (this.activity === 'badminton') { dist = 4.4; side = 0; up = 2.1 }
     if (this.seated || this.beat?.anim === 'sit') up = 1.15
+    if (this.riding.now) { dist = Math.max(4.3, dist); up = 1.6; side = 0.25 }
     // Two people greeting share the middle of a closer view
     const pact = this.meeting?.act ? this.meeting : undefined
     this.duo += ((pact ? 1 : 0) - this.duo) * (1 - Math.exp(-dt * 4))
@@ -1363,11 +1382,12 @@ export class Game {
         if (best.hold) { this.holding += 0.09; if (this.holding >= best.hold) { this.holding = 0; this.keys.delete('KeyE'); best.run() } }
         else { this.keys.delete('KeyE'); best.run(); best = undefined }
       } else this.holding = 0
-      u.prompt = best ? { key: best.blocked ? '' : 'E', text: (best.hold ? 'Hold to ' + best.text.toLowerCase() : best.text), hold: best.hold ? this.holding / best.hold : 0 } : this.seated ? { key: 'Q', text: 'Stand up', hold: 0 } : null
+      u.prompt = best ? { key: best.blocked ? '' : 'E', text: (best.hold ? 'Hold to ' + best.text.toLowerCase() : best.text), hold: best.hold ? this.holding / best.hold : 0 } : this.seated ? { key: 'Q', text: 'Stand up', hold: 0 } : this.riding.now ? this.riding.prompt() : null
       const c = this.job && chores.find((q) => q.id === this.job!.id)
       u.job = c ? { name: c.name, done: this.job!.done.size, total: this.job!.spots.length } : null
       u.sport = this.board()
       u.near = this.look4()
+      u.riding = !!this.riding.now
     }
     // The menus are drawn again only when something they show has changed
     const old = this.ui as Record<string, unknown>

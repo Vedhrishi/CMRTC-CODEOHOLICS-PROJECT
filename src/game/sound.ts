@@ -40,6 +40,8 @@ export class Sound {
   good() { this.tone(660, 660, 0.12, 0.12); this.tone(880, 880, 0.2, 0.12, 0.1) }
   clank() { this.tone(1250, 1180, 0.22, 0.08, 0, 'triangle'); this.burst(2600, 0.06, 0.12, 4) }
   ding() { this.tone(880, 880, 0.35, 0.12); this.tone(660, 660, 0.5, 0.1, 0.28) }
+  bell() { for (const w of [0, 0.13]) { this.tone(2350, 2340, 0.7, 0.07, w); this.tone(3920, 3900, 0.4, 0.035, w) } }
+  ratchet() { this.burst(4200, 0.018, 0.035, 5) }
   spray() { this.burst(5200, 0.09, 0.09, 0.7) }
   step(speed: number, soft: boolean) { this.burst(soft ? 380 : 900 + Math.random() * 300, soft ? 0.1 : 0.06, Math.min(0.3, 0.07 + speed * 0.028), 0.8) }
   frame(dt: number, indoors: boolean, night: number) {
