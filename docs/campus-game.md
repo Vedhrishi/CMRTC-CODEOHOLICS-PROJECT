@@ -20,6 +20,8 @@ F greets the closest person. Campus people answer at once; another player sees a
 
 The seating steps drop 1.92 m from the drive to the ground in six steps. Their height is a guess, since the recording is aerial.
 
+`nights.ts` holds what glows after dark: lamp pools and uplights, the light strips, the CMR logo over Block B and the main gate, four masts round the ground, and the midnight crackers. It adds no real lights, so nothing is prepared again when night falls. The lamps and the logo come on at 6 PM (`lampsAt` in `sky.ts`). The show starts at midnight on the campus clock, at about 12, 27, 42 and 57 minutes past each hour in India, and runs for 50 seconds from a fixed seed, so everyone sees the same crackers. Phones draw half the sparks. The logo's and masts' places are guesses.
+
 `public/game/people/moves.glb` holds the recorded movements. `people.ts` blends them by speed and places the feet on steps. The recording sets the outside colours and the college's public tour sets the interiors.
 
 ## Added 28 December, evening
