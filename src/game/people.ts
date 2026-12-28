@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { female } from './plan'
+import { dyed, extras, tidyLook, type Look } from './looks'
 
 export type Anim = 'idle' | 'walk' | 'run' | 'jump' | 'wave' | 'sit' | 'lift' | 'sweep' | 'throw' | 'cheer' | 'talk' | 'drink' | 'phone' | 'work' | 'bat' | 'swing' | 'kick' | 'clap' | 'laugh' | 'dance' | 'present' | 'stretch' | 'pick' | 'namaste' | 'shake' | 'five' | 'bump' | 'ride'
 const CLIP: Partial<Record<Anim, string>> = { jump: 'idle', namaste: 'idle', dance: 'idle', laugh: 'idle', lift: 'idle', sweep: 'work', throw: 'idle', bat: 'idle', swing: 'idle', kick: 'idle', shake: 'idle', five: 'idle', bump: 'idle', ride: 'sit' }
@@ -48,9 +49,22 @@ export class People {
       })))
     return m
   }
-  async make(id: string) {
+  private masks = new Map<string, Promise<THREE.Texture>>()
+  /** Says which part of the character each spot on its texture belongs to. */
+  private mask(id: string) {
+    let m = this.masks.get(id)
+    if (!m) this.masks.set(id, (m = new THREE.TextureLoader().loadAsync(`${this.base}people/${id}-parts.png`).then((t) => { t.flipY = false; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; return t })))
+    return m
+  }
+  async make(id: string, look?: Look) {
     const [m, clips] = await Promise.all([this.model(id), this.moves()])
-    return new Person(clone(m), clips, id)
+    const p = new Person(clone(m), clips, id)
+    if (look) await this.wear(p, look)
+    return p
+  }
+  /** Puts a player's colours, glasses, cap, bag and ID card on their character. */
+  async wear(p: Person, look: Look) {
+    p.dress(tidyLook(look), await this.mask(p.id))
   }
 }
 
@@ -63,7 +77,7 @@ export class Person {
   phase = 0
   held?: THREE.Object3D
   /** Height of the floor under a point. Set it for people close to the camera, and their feet find steps and slopes. */
-  ground?: (x: number, z: number) => number
+  ground?: (x: number, z: number, y?: number) => number
   /** Which way to look, in radians from straight ahead. */
   gaze = 0
   /** Where the hands should be, such as on a ball. */
@@ -116,6 +130,30 @@ export class Person {
     this.actions.get(this.own('idle'))!.time = Math.random() * 5
   }
   bone(name: string) { return this.bones[name] }
+  private tinted: THREE.Material[] = []
+  private worn: THREE.Object3D[] = []
+  dress(look: Look, parts: THREE.Texture) {
+    const body = this.skins.filter((s): s is THREE.SkinnedMesh => (s as THREE.SkinnedMesh).isSkinnedMesh)
+    this.undress(); this.skins = body
+    const by = (n: string) => body.find((s) => ((s.userData.plain ?? s.material) as THREE.Material).name === n)
+    for (const s of body) {
+      const plain = (s.userData.plain ??= s.material) as THREE.MeshStandardMaterial
+      if (look.top || look.bottom || look.shoes || look.hair || look.skin || look.pattern !== 'none') { const m = dyed(plain, this.id, look, parts); s.material = m; this.tinted.push(m) } else s.material = plain
+    }
+    const torso = by('body'), head = by('head')
+    if (!torso || !head) return
+    for (const { bone, at } of extras(this.id, look, torso.geometry, head.geometry)) {
+      const b = this.bones[bone], k = torso.skeleton.bones.indexOf(b as THREE.Bone)
+      if (k < 0) continue
+      at.applyMatrix4(torso.skeleton.boneInverses[k]); b.add(at); this.worn.push(at)
+      at.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.frustumCulled = false; this.skins.push(m) } })
+    }
+  }
+  private undress() {
+    for (const m of this.tinted) m.dispose()
+    for (const w of this.worn) { w.removeFromParent(); w.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose() } }) }
+    this.tinted = []; this.worn = []
+  }
   private skins: THREE.Mesh[] = []
   /** Draws the body or leaves it out, with or without its shadow in the sun. */
   show(seen: boolean, shade: boolean) { for (const m of this.skins) { m.visible = seen; m.castShadow = shade } }
@@ -277,7 +315,7 @@ export class Person {
     this.root.updateMatrixWorld(true)
     for (const s of ['L', 'R'] as const) {
       this.bones[s + '_Foot'].getWorldPosition(at[s])
-      const to = this.ground ? THREE.MathUtils.clamp(this.ground(at[s].x, at[s].z) - this.root.position.y, -0.45, 0.45) : 0
+      const to = this.ground ? THREE.MathUtils.clamp(this.ground(at[s].x, at[s].z, this.root.position.y) - this.root.position.y, -0.45, 0.45) : 0
       this.lift[s] += (to - this.lift[s]) * (1 - Math.exp(-dt * 16))
     }
     const { L, R } = this.lift
@@ -421,7 +459,7 @@ export class Person {
   private side = new THREE.Vector3()
   private grip: Grip = { to: new THREE.Vector3(), thumb: new THREE.Vector3(), close: 0, thumbs: 0 }
   private touch = new THREE.Vector3()
-  dispose() { this.mixer.stopAllAction(); this.root.removeFromParent() }
+  dispose() { this.undress(); this.mixer.stopAllAction(); this.root.removeFromParent() }
 }
 
 const leads = new Map<string, number>()

@@ -157,7 +157,7 @@ export class DayNight {
   /** Hands the few real lights to whichever lamps are nearest. */
   private light(f: THREE.Vector3, night: number) {
     if (!this.points.length) return
-    const near = this.lamps.filter((l) => l.always || night > 0.05).map((l) => ({ l, d: (l.x - f.x) ** 2 + (l.z - f.z) ** 2 })).sort((a, b) => a.d - b.d).slice(0, this.points.length)
+    const near = this.lamps.filter((l) => l.always || night > 0.05).map((l) => ({ l, d: (l.x - f.x) ** 2 + (l.z - f.z) ** 2 + (Math.abs(l.y - f.y - 3) > 5.5 ? 2500 : 0) })).sort((a, b) => a.d - b.d).slice(0, this.points.length)
     this.points.forEach((p, k) => {
       const n = near[k]
       if (!n || n.d > 1600) { p.intensity = 0; return }

@@ -11,8 +11,11 @@ import { People, Person, type Anim } from './people'
 import { Cycles } from './cycles'
 import { SPEED } from './cycling'
 import { Riding } from './riding'
+import { MarkWall } from './garden'
+import { sameLook, tidyLook, type Look } from './looks'
+import type { Mark } from './client'
 import { DELAY, Track } from './track'
-import { benchSeats, chores, edge, floorAt, foods, frontD, frontK, gym, heightAt, inside, noticeBoards, library, paintWalls, people, pitch, placeAt, places, wings, PLINTH, court, gallery, liftAt, goal, STOREY, roundOf, type ChoreId, type PlaceId } from './plan'
+import { classDoors, markWalls, MARKS, towerDoor, hall, hallFloor, rowAt, ROWS, seatsAt, benchSeats, chores, edge, floorAt, foods, frontD, frontK, gym, heightAt, inside, noticeBoards, library, paintWalls, people, pitch, placeAt, places, wings, PLINTH, court, gallery, tap, liftAt, goal, STOREY, roundOf, type ChoreId, type PlaceId } from './plan'
 import type { Backend, Player } from './practice'
 import type { News } from './social'
 import { Sound } from './sound'
@@ -20,6 +23,7 @@ import { clockText, DayNight, hourAt } from './sky'
 import { HOME, stalls } from './stalls'
 import { Badminton, Basketball, Cricket, Football, shuttleCourt, type BallMsg, type SportHud } from './sports'
 import { Walls } from './walls'
+import { leakingTap, Water } from './water/play'
 
 export type Phase = 'loading' | 'title' | 'pick' | 'play' | 'removed'
 /** What two people can do side by side. */
@@ -40,13 +44,13 @@ export const moves: { id: Anim; name: string; ms: number }[] = [
   { id: 'wave', name: 'Wave', ms: 2700 }, { id: 'clap', name: 'Clap', ms: 5000 }, { id: 'cheer', name: 'Cheer', ms: 4800 },
   { id: 'dance', name: 'Dance', ms: 15500 }, { id: 'laugh', name: 'Laugh', ms: 5600 }, { id: 'stretch', name: 'Stretch', ms: 6300 },
 ]
-export type Panel = 'cycle' | 'voice' | 'menu' | 'lift' | 'person' | 'club' | 'moves' | 'food' | 'jobs' | 'board' | 'help' | 'news' | 'people' | 'chat' | null
+export type Panel = 'cycle' | 'voice' | 'menu' | 'lift' | 'person' | 'club' | 'moves' | 'food' | 'jobs' | 'board' | 'help' | 'news' | 'people' | 'chat' | 'water' | 'look' | 'mark' | null
 export type Notice = { title: string; by: string; when?: string }
 export type Ui = {
   phase: Phase; progress: number; me: Player | null; place: string; clock: string; night: boolean
   prompt: { key: string; text: string; hold: number } | null; near: string
   toast: string; sport: SportHud | null; job: { name: string; done: number; total: number } | null
-  panel: Panel; paint: { wall: string; name: string; color: string; size: number; strokes: number } | null
+  entering: string; panel: Panel; paint: { wall: string; name: string; color: string; size: number; strokes: number } | null
   players: number; fps: number; scale: number; locked: boolean; model: string; chat: { from: string; text: string }[]; practice: boolean; sound: boolean; looked: boolean; unread: number; asks: number; riding: boolean; live: { title: string; place: string } | null
 }
 export type Options = {
@@ -73,7 +77,7 @@ const QUALITY = [
 ]
 
 export class Game {
-  ui: Ui = { phase: 'loading', progress: 0, me: null, place: 'Campus', clock: '', night: false, prompt: null, near: '', toast: '', sport: null, job: null, panel: null, paint: null, players: 1, fps: 60, scale: 1, locked: false, model: 'arjun', chat: [], practice: false, sound: true, looked: false, unread: 0, asks: 0, riding: false, live: null }
+  ui: Ui = { phase: 'loading', progress: 0, me: null, place: 'Campus', clock: '', night: false, prompt: null, near: '', toast: '', entering: '', sport: null, job: null, panel: null, paint: null, players: 1, fps: 60, scale: 1, locked: false, model: 'arjun', chat: [], practice: false, sound: true, looked: false, unread: 0, asks: 0, riding: false, live: null }
   pos = new THREE.Vector3(0, 0, -4)
   yaw = Math.PI
   hourOverride?: number
@@ -122,7 +126,10 @@ export class Game {
   /** The club whose stall is open. */
   club = ''
   private beat?: Beat
-  private seated?: { at: THREE.Vector3; yaw: number }
+  private seated?: { at: THREE.Vector3; yaw: number; from?: THREE.Vector3 }
+  private get here() { return placeAt(this.pos.x, this.pos.z, this.pos.y) }
+  /** In the auditorium itself, not on its stairs. */
+  private get upstairs() { return this.pos.y > hall.y0 && inside(hall.rect, this.pos.x, this.pos.z) }
   private emote: { anim: Anim; until: number } | null = null
   private inputs = 0
   private lastBeat = 0
@@ -144,7 +151,9 @@ export class Game {
   private batMesh!: THREE.Object3D
   private bowler?: Person
   private rival?: Person
-  private doors: Record<'library' | 'gym', THREE.Group> = { library: new THREE.Group(), gym: new THREE.Group() }
+  /** The hidden water gun matches. While one is on, it takes over the picture and the controls. */
+  water?: Water
+  private doors: Record<'library' | 'gym' | 'auditorium', THREE.Group> = { library: new THREE.Group(), gym: new THREE.Group(), auditorium: new THREE.Group() }
   private raf = 0
   private due = 0
   private last = 0
@@ -200,7 +209,8 @@ export class Game {
     this.hit = new Colliders(this.campus.boxes)
     for (const w of wings) for (let f = 0; f < 5; f++) this.doorsTo(w.id, f, 0)
     this.liftDoors.frustumCulled = false; this.scene.add(this.liftDoors)
-    this.scene.add(this.campus.group, this.walls.group, this.jobMarks, this.flags)
+    this.leaves.frustumCulled = false; classDoors.forEach((_, k) => this.swingDoor(k, 0))
+    this.scene.add(this.markWall.group, this.leaves, leakingTap(this.mats), this.campus.group, this.walls.group, this.jobMarks, this.flags)
     this.day = new DayNight(this.renderer, this.scene, this.mats, this.campus.lamps, this.lite ? 2 : 5)
     this.set({ progress: 0.25 })
     this.flora = new Flora(this.campus.trees)
@@ -376,7 +386,7 @@ export class Game {
     const racket = () => { const g = new THREE.Group(), rim = mesh(new THREE.TorusGeometry(0.11, 0.006, 8, 28), 0xc02a2a), rod = mesh(new THREE.CylinderGeometry(0.006, 0.01, 0.42, 8), 0x222222), strings = new THREE.Mesh(new THREE.CircleGeometry(0.108, 24), new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, side: THREE.DoubleSide })); rim.position.y = strings.position.y = 0.5; rim.scale.y = strings.scale.y = 1.2; rod.position.y = 0.18; g.add(rim, rod, strings); g.visible = false; this.scene.add(g); return g }
     this.racket = racket(); this.rivalRacket = racket()
     this.scene.add(bat)
-    for (const [k, x, w, y, z] of [['library', -51, 4.8, PLINTH, frontD - 0.12], ['gym', (gym[0] + gym[1]) / 2, 3.6, 0, frontK - 0.12]] as const) {
+    for (const [k, x, w, y, z] of [['library', -51, 4.8, PLINTH, frontD - 0.12], ['gym', (gym[0] + gym[1]) / 2, 3.6, 0, frontK - 0.12], ['auditorium', towerDoor.x, towerDoor.w, 0, frontD - 0.12]] as const) {
       const g = this.doors[k]
       for (const s of [-1, 1]) {
         const p = new THREE.Mesh(new THREE.BoxGeometry(w / 2 - 0.04, 2.66, 0.03), new THREE.MeshStandardMaterial({ color: 0x9fc4cf, transparent: true, opacity: 0.35, roughness: 0.05 })); p.position.set((s * w) / 4, 1.34, 0)
@@ -429,7 +439,7 @@ export class Game {
   }
   async dress(model: string) {
     this.set({ model })
-    const p = await this.people.make(model)
+    const p = await this.people.make(model, { ...this.style, model })
     if (this.ui.model !== model || this.dead) return
     this.hero?.dispose()
     this.hero = p
@@ -443,11 +453,15 @@ export class Game {
   }
   private async play(me: Player) {
     const model = modelOf(me.character)
+    this.style = tidyLook(me.character)
     if (!this.hero || this.ui.model !== model) await this.dress(model)
+    else await this.people.wear(this.hero, this.style)
+    void this.readMarks()
     this.riding.drop(); void this.riding.load()
     this.floor = 0; this.pos.set(0, 0, -4); this.yaw = this.look.yaw = Math.PI
     this.set({ phase: 'play', panel: this.ui.practice || me.points < 1 ? 'help' : null })
     this.connect(me)
+    this.water ??= this.pump()
     void this.pulse()
     // Only players can load these, so not before this point
     this.wallAt = performance.now() + 15000
@@ -468,16 +482,26 @@ export class Game {
     this.voice.block(this.blocked); this.voice.silence(!this.ui.sound)
     this.live = this.opt.live({ me: { id: me.id, name: me.name ?? 'Player', character: { model: this.ui.model } as Character }, onPeers: (p) => this.meet(p), onEvent: (e) => this.hear(e), onVoice: (m) => this.voice?.receive(m) })
   }
+  private pump() {
+    const game = this
+    return new Water({
+      renderer: this.renderer, view: this.host, mats: this.mats, sound: this.sound, lite: this.lite, keys: this.keys, stick: this.stick,
+      me: () => ({ id: this.ui.me!.id, name: this.ui.me!.name ?? 'Player', character: { model: this.ui.model } as Character }),
+      make: (id) => this.people.make(id).then((p) => this.ready(p)), modelOf: (c) => modelOf(c as Character),
+      blocked: (id) => game.blocked.has(id), say: (t) => this.say(t), menu: (on) => this.open(on ? 'water' : null),
+      pause: () => { if (this.ui.paint) this.endPaint(); if (this.activity || this.seated) this.leave(); this.emote = null; this.vel.set(0, 0, 0) },
+    })
+  }
   private take(me: Player) {
     this.offset = me.serverTime - Date.now()
     const old = this.ui.me
     if (old && me.level > old.level) { const opened = places.filter((p) => p.level > old.level && p.level <= me.level).map((p) => p.name.toLowerCase()); this.say(`Level ${me.level}${opened.length ? `. The ${opened.join(' and ')} ${opened.length > 1 ? 'are' : 'is'} open to you` : ''}${old.level < 2 && me.level >= 2 ? '. You can now design your own cycle at the workshop by the gate' : ''}`, 6000) }
     const out = me.status === 'kicked' || me.status === 'banned' || me.status === 'pending'
     if (out && this.live) { this.voice?.stop(); this.voice = undefined; this.live.leave(); this.live = undefined; this.meet([]) }
-    if (out) { this.riding?.drop(); document.exitPointerLock?.() }
+    if (out) { this.riding?.drop(); document.exitPointerLock?.(); this.water?.dispose(); this.water = undefined }
     const back = !out && this.ui.phase === 'removed'
     this.set({ me, ...(out ? { phase: 'removed' as Phase, panel: null } : {}) })
-    if (this.campus) for (const k of ['library', 'gym'] as const) { const open = me.level >= places.find((p) => p.id === k)!.level; this.campus.doors[k].forEach((b) => (b.open = open)); this.doors[k].visible = !open }
+    if (this.campus) for (const k of ['library', 'gym', 'auditorium'] as const) { const open = me.level >= places.find((p) => p.id === k)!.level; this.campus.doors[k].forEach((b) => (b.open = open)); this.doors[k].visible = !open }
     if (back) void this.play(me)
   }
   private pulsing = false
@@ -502,11 +526,16 @@ export class Game {
       seen.add(p.id)
       const o = this.peers.get(p.id)
       const spot = { t: p.t, x: p.x, y: clamp(p.y, -5, 30), z: p.z, yaw: p.yaw, moving: p.anim === 'walk' || p.anim === 'run' || (p.anim === 'ride' && !!o && Math.hypot(p.x - o.peer.x, p.z - o.peer.z) > 0.05) }
-      if (o) { o.peer = p; o.track.push(spot); continue }
+      if (o && modelOf(o.peer.character) === modelOf(p.character)) {
+        // Someone changed their clothes
+        if (o.person && !sameLook(o.peer.character, p.character)) void this.people.wear(o.person, p.character as Look)
+        o.peer = p; o.track.push(spot); continue
+      }
+      if (o) { this.riding.gone(p.id); o.person?.dispose(); o.bar?.removeFromParent() }
       const slot = { peer: p, track: new Track() } as Other
       slot.track.push(spot)
       this.peers.set(p.id, slot)
-      void this.people.make(modelOf(p.character)).then((person) => {
+      void this.people.make(modelOf(p.character), slot.peer.character as Look).then((person) => {
         if (this.peers.get(p.id) !== slot) return
         slot.pos = new THREE.Vector3(p.x, p.y, p.z); slot.yaw = p.yaw; slot.phase = 0; slot.tag = tag(String(p.name).slice(0, 24))
         person.root.add(slot.tag); person.root.position.copy(slot.pos); this.scene.add(person.root); slot.person = person
@@ -542,19 +571,20 @@ export class Game {
     on(window, 'keydown', (e: KeyboardEvent) => {
       if (/INPUT|TEXTAREA|SELECT/.test((e.target as HTMLElement)?.tagName ?? '') || this.ui.phase !== 'play') return
       // These panels hold forms, so they take every key themselves and ask before closing
-      if (this.ui.panel === 'club' || this.ui.panel === 'news' || this.ui.panel === 'people') return
+      if (this.ui.panel === 'water' || this.ui.panel === 'club' || this.ui.panel === 'news' || this.ui.panel === 'people') return
       if (['Tab', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault()
       if (e.repeat) return
       this.sound.start(); this.keys.add(e.code); this.inputs++; this.press(e.code)
     })
     on(window, 'keyup', (e: KeyboardEvent) => this.keys.delete(e.code))
-    on(window, 'blur', () => { this.keys.clear(); this.mouse.down = false })
+    on(window, 'blur', () => { this.keys.clear(); this.mouse.down = false; if (this.water) this.water.trigger = false })
     on(window, 'resize', () => this.resize())
     on(el, 'webglcontextrestored', () => this.day.refresh())
     on(document, 'pointerlockchange', () => this.set({ locked: document.pointerLockElement === el }))
     on(el, 'pointerdown', (e: PointerEvent) => {
       if (this.ui.phase !== 'play') return
       this.sound.start(); this.inputs++; this.mouse.down = true; this.mouse.x = e.clientX; this.mouse.y = e.clientY
+      if (this.water?.on) { if (e.pointerType === 'touch') return; if (document.pointerLockElement !== el) { try { void Promise.resolve(el.requestPointerLock()).catch(() => {}) } catch { /* dragging still works */ } } if (e.button === 0) this.water.trigger = true; return }
       if (this.ui.paint) { this.point(e); this.spray(true); return }
       // In the workshop, dragging turns the cycle
       if (this.ui.panel === 'cycle') return
@@ -563,7 +593,7 @@ export class Game {
       if (document.pointerLockElement !== el) { try { void Promise.resolve(el.requestPointerLock()).catch(() => {}) } catch { /* dragging still works */ } if (!this.activity) return }
       if (e.button === 0) this.action(true)
     })
-    on(window, 'pointerup', (e: PointerEvent) => { if (!this.mouse.down) return; this.mouse.down = false; this.stroke = null; if (!this.ui.paint && e.pointerType !== 'touch') this.action(false) })
+    on(window, 'pointerup', (e: PointerEvent) => { if (!this.mouse.down) return; this.mouse.down = false; this.stroke = null; if (this.water?.on) { if (e.pointerType !== 'touch') this.water.trigger = false; return } if (!this.ui.paint && e.pointerType !== 'touch') this.action(false) })
     on(window, 'pointermove', (e: PointerEvent) => {
       if (this.ui.phase !== 'play') return
       if (this.ui.paint) { this.point(e); if (this.mouse.down) this.spray(false); return }
@@ -577,6 +607,7 @@ export class Game {
       this.swing = jump
       if (jump > 300 || (locked && jump > 90 && jump > was * 8 + 40)) return
       if ((this.looked += Math.abs(dx) + Math.abs(dy)) > 80) { this.looked = 0; this.inputs++ }
+      if (this.water?.on) return this.water.aim(dx, dy)
       if (!this.ui.looked) this.set({ looked: true })
       this.look.yaw -= dx * 0.0024; this.look.pitch = clamp(this.look.pitch - dy * 0.002, -1.1, 0.75)
     })
@@ -584,8 +615,11 @@ export class Game {
     on(el, 'contextmenu', (e: Event) => e.preventDefault())
   }
   private press(k: string) {
+    if (this.water?.on) { if (k === 'Space') this.water.jump(); else if (k === 'KeyM') this.set({ sound: this.sound.toggle() }); return }
+    if (this.water?.ui.invite && !this.ui.panel && (k === 'KeyY' || k === 'KeyX')) return this.water.answer(k === 'KeyY')
     if (k === 'Tab') return this.open(this.ui.panel === 'board' ? null : 'board')
     if (k === 'KeyJ') return this.open(this.ui.panel === 'jobs' ? null : 'jobs')
+    if (k === 'KeyL') return this.ui.panel === 'look' ? void (this.tryLook(tidyLook(this.ui.me?.character)), this.open(null)) : this.open('look')
     if (k === 'KeyN') return this.open(this.ui.panel === 'news' ? null : 'news')
     if (k === 'KeyP') return this.showPeople()
     if (k === 'KeyT' || k === 'Enter') return this.open('chat')
@@ -690,7 +724,7 @@ export class Game {
 
   // ---------------------------------------------------------------- Lifts
   /** The block the player is in, if it has a lift. */
-  get lift() { const id = placeAt(this.pos.x, this.pos.z).id; return liftAt(id) ? id : undefined }
+  get lift() { const id = this.here.id; return liftAt(id) ? id : undefined }
   level() { return this.floor }
   goTo(floor: number) {
     const block = this.lift
@@ -713,6 +747,70 @@ export class Game {
     if (back > 2.4) this.ride = undefined
     return speed
   }
+  // ---------------------------------------------------------------- Classroom doors
+  private entering?: { t: number; door: (typeof classDoors)[number]; inward: boolean }
+  private leaves = new THREE.InstancedMesh(new THREE.BoxGeometry(0.05, 2.26, 0.64).translate(0, 0, 0.32), new THREE.MeshStandardMaterial({ color: 0x6a3b2a, roughness: 0.5 }), classDoors.length * 2)
+  private swingDoor(k: number, open: number) {
+    const d = classDoors[k], m = new THREE.Matrix4(), turnBy = new THREE.Matrix4()
+    for (const s of [0, 1]) {
+      // Each leaf hangs on its own post and swings into the room
+      const side = s ? 1 : -1
+      m.makeTranslation(d.x, 1.14, d.z + side * 0.65).multiply(turnBy.makeRotationY((s ? Math.PI : 0) - side * open * 1.7))
+      this.leaves.setMatrixAt(k * 2 + s, m)
+    }
+    this.leaves.instanceMatrix.needsUpdate = true
+  }
+  enterClass(k: number, inward: boolean) {
+    if (this.entering || this.activity || this.seated) return
+    const door = classDoors[k]
+    this.entering = { t: 0, door, inward }
+    this.emote = null; this.vel.set(0, 0, 0); this.sound.ding()
+    this.set({ entering: inward ? door.name : 'Corridor' })
+  }
+  private walkIn(dt: number) {
+    const e = this.entering!, k = classDoors.indexOf(e.door), ss = THREE.MathUtils.smoothstep
+    e.t += dt; this.inputs = Math.max(this.inputs, 1)
+    const go = ss(e.t, 0.5, 2.1), from = e.door.x + (e.inward ? 1.15 : -1.3), to = e.door.x + (e.inward ? -2.3 : 1.25), x = from + (to - from) * go
+    const speed = Math.abs(x - this.pos.x) / Math.max(dt, 0.001), yaw = e.inward ? -Math.PI / 2 : Math.PI / 2
+    this.pos.set(x, 0, e.door.z); this.yaw = this.look.yaw = yaw; this.look.pitch = -0.08
+    this.swingDoor(k, ss(e.t, 0, 0.55) - ss(e.t, 2.05, 2.6))
+    if (e.t > 2.7) {
+      // Inside, turn to the board. Outside, stay facing the way out
+      if (e.inward) { const block = places.find((p) => p.id === e.door.block)!.rect; this.yaw = this.look.yaw = e.door.z > (block[2] + block[3]) / 2 ? 0 : Math.PI; this.cam = 1.4 }
+      this.entering = undefined; this.swingDoor(k, 0); this.set({ entering: '' }) }
+    return speed
+  }
+
+  // ---------------------------------------------------------------- Remembrance garden
+  private markWall = new MarkWall()
+  private marksAt = 0
+  marks: Mark[] = []
+  private async readMarks() {
+    this.marksAt = performance.now() + 30000
+    try { this.marks = await this.opt.backend.marks(); this.markWall.show(this.marks) } catch { this.marksAt = performance.now() + 8000 }
+  }
+  async leaveMark(text: string, color: string) {
+    await this.opt.backend.leaveMark({ text, color })
+    await this.readMarks()
+    this.open(null)
+    this.say('Your name is on the wall now. It stays for good', 6000)
+  }
+
+  // ---------------------------------------------------------------- Changing how you look
+  private style: Look = {}
+  /** Tries a look on without saving it. */
+  async tryLook(look: Look) {
+    this.style = look
+    const model = modelOf(look)
+    if (!this.hero || this.hero.id !== model) await this.dress(model)
+    else await this.people.wear(this.hero, look)
+  }
+  async saveLook(look: Look) {
+    const me = await this.opt.backend.setLook(look as never)
+    this.take(me)
+    await this.tryLook(me.character as Look)
+    this.open(null)
+  }
   private liftDoors = new THREE.InstancedMesh(new THREE.BoxGeometry(0.66, 2.16, 0.03), new THREE.MeshStandardMaterial({ color: 0xb9c0c6, metalness: 0.8, roughness: 0.35 }), 30)
   private doorsTo(block: string, floor: number, open: number) {
     const w = wings.findIndex((q) => q.id === block), l = liftAt(block)!, m = new THREE.Matrix4()
@@ -730,7 +828,7 @@ export class Game {
   visit(club: string) { this.club = club; this.open('club') }
   /** Opens the list of people, or one player's profile. */
   showPeople(id = '') { this.met = id; this.open('people') }
-  open(panel: Panel) { if (!panel && (this.ui.panel === 'news' || this.ui.panel === 'people')) this.newsAt = 0; if (panel) document.exitPointerLock?.(); this.keys.clear(); this.set({ panel }) }
+  open(panel: Panel) { if (panel === 'look' && this.riding.now) return this.say('Get off the cycle first', 2000); if (this.ui.panel === 'water' && panel !== 'water') this.water?.closed(); if (!panel && (this.ui.panel === 'news' || this.ui.panel === 'people')) this.newsAt = 0; if (panel) document.exitPointerLock?.(); this.keys.clear(); this.set({ panel }) }
   /** The left mouse button, or Space, for whatever the player is doing. */
   private action(down: boolean) {
     if (this.beat) { if (down) this.tap(); return }
@@ -753,19 +851,25 @@ export class Game {
   // ---------------------------------------------------------------- Things to do
   private acts(): Act[] {
     const a: Act[] = [], me = this.ui.me
-    if (!me || this.activity || this.seated || this.ride || this.riding.now) return a
-    const g = gallery(placeAt(this.pos.x, this.pos.z).id)
+    if (!me || this.activity || this.seated || this.ride || this.entering || this.riding.now) return a
+    const g = gallery(this.here.id)
     if (g) {
       if (this.floor < 4) a.push({ x: g.up[0], z: g.up[1], r: 1.7, text: `Take the stairs up to floor ${this.floor + 1}`, run: () => this.climb(1) })
       if (this.floor > 0) a.push({ x: g.down[0], z: g.down[1], r: 1.7, text: this.floor > 1 ? `Take the stairs down to floor ${this.floor - 1}` : 'Take the stairs down to the ground floor', run: () => this.climb(-1) })
     }
-    if (g) { const l = liftAt(placeAt(this.pos.x, this.pos.z).id)!; a.push({ x: l.x, z: l.z + 0.8, r: 1.15, text: 'Use the lift', run: () => this.open('lift') }) }
+    if (g) { const l = liftAt(this.here.id)!; a.push({ x: l.x, z: l.z + 0.8, r: 1.15, text: 'Use the lift', run: () => this.open('lift') }) }
     if (this.floor) return a
+    if (this.upstairs) { this.hallActs(a); this.jobActs(a); return a }
     a.push(...this.riding.acts())
-    for (const [id, x, z] of [['library', -51, frontD + 0.6], ['gym', (gym[0] + gym[1]) / 2, frontK + 0.8]] as const) {
+    for (const [id, x, z] of [['library', -51, frontD + 0.6], ['gym', (gym[0] + gym[1]) / 2, frontK + 0.8], ['auditorium', towerDoor.x, frontD + 0.6]] as const) {
       const need = places.find((p) => p.id === id)!
       if (me.level < need.level) a.push({ x, z, r: 3, text: `The ${id} opens at level ${need.level}. You are level ${me.level}`, run: () => this.say('Do chores, sport and classes to level up'), blocked: true })
     }
+    for (const [k, d] of classDoors.entries()) {
+      a.push({ x: d.x + 1.15, z: d.z, r: 1.3, text: `Enter ${d.name}`, run: () => this.enterClass(k, true) })
+      a.push({ x: d.x - 1.3, z: d.z, r: 1.3, text: 'Leave the classroom', run: () => this.enterClass(k, false) })
+    }
+    if (!this.marks.some((m) => m.mine)) for (const w of markWalls) { const long = w.ry === 0, mid = w.panels * MARKS.panel / 2; a.push({ x: long ? w.x + mid : w.x - 2, z: long ? w.z + 2 : w.z + mid, r: mid, text: 'Leave your name on the wall', run: () => this.open('mark') }) }
     for (const s of stalls) a.push({ x: s.stand[0], z: s.stand[1], r: 1.7, text: `Visit ${s.name}`, run: () => this.visit(s.club) })
     a.push({ x: court.x, z: court.z, r: 11, text: 'Play basketball', run: () => this.start('basketball') })
     a.push({ x: pitch.x, z: pitch.z, r: 13, text: 'Play cricket', run: () => this.start('cricket') })
@@ -781,16 +885,37 @@ export class Game {
     for (const [x, z, r] of benchSeats.slice(2)) a.push({ x, z, r: 1.5, text: 'Sit down', run: () => { this.seated = { at: new THREE.Vector3(x, 0, z), yaw: r } } })
     for (const w of paintWalls) { const nx = Math.sin(w.ry), nz = Math.cos(w.ry); a.push({ x: w.x + nx * 2.4, z: w.z + nz * 2.4, r: 5, text: `Paint on ${w.name}`, run: () => this.startPaint(w.id) }) }
     for (const [x, z, r] of noticeBoards) a.push({ x: x + Math.sin(r) * 1.2, z, r: 2.2, text: 'Read the notice board', run: () => this.open('news') })
+    if (this.water) { const known = this.water.found; a.push({ x: tap.x + Math.sin(tap.ry) * 0.6, z: tap.z + Math.cos(tap.ry) * 0.6, r: 1, text: known ? 'Open the store room' : 'Turn the leaking tap', hold: known ? undefined : 1.4, run: () => this.water?.discover() }) }
+    this.jobActs(a)
+    return a
+  }
+  /** The nearest free seat, taken from the aisle. */
+  private hallActs(a: Act[]) {
+    const { x, z } = this.pos
+    if (x > ROWS.x + 1 || x < ROWS.x - ROWS.n - 1) return
+    const taken = [...this.peers.values()].filter((o) => o.pos && o.peer.anim === 'sit').map((o) => o.pos)
+    let best: { at: THREE.Vector3; d: number } | undefined
+    for (let r = 0; r < ROWS.n; r++) {
+      const row = rowAt(r)
+      if (Math.abs(row.x - x) > 2.2) continue
+      for (const s of seatsAt) {
+        const d = Math.hypot(row.x - x, s - z)
+        if (d < 2.6 && (!best || d < best.d) && !taken.some((p) => Math.hypot(p.x - row.x, p.z - s) < 0.4)) best = { at: new THREE.Vector3(row.x, row.y, s), d }
+      }
+    }
+    if (best) { const { at } = best; a.push({ x: at.x, z: at.z, r: 2.7, text: 'Take a seat', run: () => { this.seated = { at, yaw: Math.PI / 2, from: this.pos.clone() } } }) }
+  }
+  private jobActs(a: Act[]) {
     if (this.job) {
       const c = chores.find((q) => q.id === this.job!.id)!
+      if (this.job.id === 'set-chairs' && !this.upstairs) return
       if (this.job.done.size === this.job.spots.length && !this.job.busy) a.push({ x: this.pos.x, z: this.pos.z, r: 1, text: 'Hand in the finished chore', run: () => void this.finishJob() })
       this.job.spots.forEach(([x, z], k) => { if (!this.job!.done.has(k)) a.push({ x, z, r: 2, text: c.verb, hold: STOOP.has(c.id) ? 1.6 : 4.2, run: () => this.didSpot(k) }) })
     }
-    return a
   }
   /** Arrives at the other end of the landing, so a second press keeps climbing. */
   private climb(by: number) {
-    const g = gallery(placeAt(this.pos.x, this.pos.z).id)
+    const g = gallery(this.here.id)
     if (!g) return
     this.floor = clamp(this.floor + by, 0, 4)
     const at = by > 0 ? g.up : g.down
@@ -821,7 +946,7 @@ export class Game {
     if (b.value > 0.62 && b.value < 0.86) { b.count++; b.pulse = 1; b.pace = Math.min(1, b.pace + 0.34); if (b.activity === 'weights' || b.activity === 'spot') this.sound.clank(); else this.sound.good(); this.note = `${b.verb} ${b.count}` } else { b.pace = Math.max(0, b.pace - 0.2); this.note = b.value <= 0.62 ? 'Too soon' : 'Too late' }
   }
   leave() {
-    if (this.seated) { const s = this.seated; this.seated = undefined; this.pos.set(s.at.x + Math.sin(s.yaw) * 0.8, 0, s.at.z + Math.cos(s.yaw) * 0.8); return }
+    if (this.seated) { const s = this.seated; this.seated = undefined; if (s.from) this.pos.copy(s.from); else this.pos.set(s.at.x + Math.sin(s.yaw) * 0.8, 0, s.at.z + Math.cos(s.yaw) * 0.8); return }
     if (!this.activity) { if (this.job) { this.job = undefined; this.jobMarks.clear(); this.say('Chore dropped') } return }
     void this.pulse()
     const b = this.beat
@@ -845,7 +970,7 @@ export class Game {
     if (!this.job) return
     this.job.spots.forEach(([x, z], k) => {
       if (this.job!.done.has(k)) return
-      const g = new THREE.Group(), y = floorAt(x, z), id = this.job!.id
+      const g = new THREE.Group(), id = this.job!.id, y = id === 'set-chairs' ? hallFloor(x, z) : floorAt(x, z)
       const add = (geo: THREE.BufferGeometry, color: number, px: number, py: number, pz: number, r = 0) => { const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, roughness: 0.8 })); m.position.set(px, py, pz); m.rotation.set(r, k * 2 + px * 9, r * 1.3); m.castShadow = true; g.add(m) }
       if (id === 'pick-litter') { add(new THREE.CylinderGeometry(0.035, 0.028, 0.1, 12), 0xf2f0ea, 0.1, 0.05, 0, 1.4); add(new THREE.IcosahedronGeometry(0.06, 0), 0xdad6c8, -0.15, 0.05, 0.12); add(new THREE.BoxGeometry(0.13, 0.01, 0.09), 0xc0392b, 0.02, 0.015, -0.2); add(new THREE.CylinderGeometry(0.03, 0.03, 0.18, 12), 0x7fb8d0, 0.25, 0.035, 0.16, 1.57) }
       else if (id === 'sweep-corridor') for (let q = 0; q < 22; q++) add(new THREE.CircleGeometry(0.035 + (q % 3) * 0.012, 5), [0x8a6a35, 0xa88a48, 0x6d5a2c][q % 3], Math.sin(q * 2.4) * 0.1 * Math.sqrt(q), 0.03 + (q % 4) * 0.006, Math.cos(q * 2.4) * 0.1 * Math.sqrt(q), -1.5)
@@ -988,12 +1113,22 @@ export class Game {
   }
   met = ''
   /** On-screen controls for phones. */
-  stick = { x: 0, y: 0 }
+  readonly stick = { x: 0, y: 0 }
   hold(code: string, down: boolean) { if (this.ui.phase !== 'play') return; this.inputs++; if (code === 'Mouse') return this.action(down); if (down) { this.keys.add(code); this.press(code) } else this.keys.delete(code) }
   /** Advances and draws one frame. Tests call this directly. */
   step(dt: number, draw = true) {
     this.frame++
     const phase = this.ui.phase, now = performance.now()
+    if (this.water?.on) {
+      if (this.riding.now) this.riding.drop()
+      // The campus waits. The player still counts as here, standing where they left
+      if (this.keys.size || this.water.trigger) this.inputs++
+      if (now - this.lastBeat > 11000) void this.pulse()
+      this.sound.frame(dt, true, 0); this.send(now)
+      if (this.resized && draw) this.size()
+      if (now > this.uiDue) { this.uiDue = now + 500; this.set({ fps: Math.min(60, Math.round(1000 / this.slow)), ...(now > this.toastUntil ? { toast: '' } : {}) }) }
+      return this.water.step(dt, now, draw, this.frame % QUALITY[this.tier].shade === 0)
+    }
     wind.value += dt
     if (phase === 'play') this.move(dt)
     this.npc(dt)
@@ -1004,18 +1139,19 @@ export class Game {
     this.play2(dt)
     this.view(dt)
     const focus = phase === 'play' || phase === 'pick' ? (phase === 'play' ? this.pos : new THREE.Vector3(5, 0, -71)) : this.camera.position
-    const at = placeAt(this.pos.x, this.pos.z), room = phase === 'play' && this.indoors(at.id)
+    const at = this.here, room = phase === 'play' && this.indoors(at.id)
     this.day.update(dt, this.now(), focus, room, phase === 'play' ? this.hourOverride : this.hourOverride ?? (phase === 'pick' ? 9.2 : 16.9))
     this.camera.updateMatrixWorld()
     this.frustum.setFromProjectionMatrix(this.whole.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse))
     this.flora.update(focus, QUALITY[this.tier].reach, this.frustum)
-    for (const i of this.campus.interiors) { const see = inside(i.rect, this.camera.position.x, this.camera.position.z, 34); for (const m of i.mesh) m.visible = see }
+    for (const i of this.campus.interiors) { const see = inside(i.rect, this.camera.position.x, this.camera.position.z, 34) && this.camera.position.y > i.above && !(i.zone === 'library' && this.upstairs); for (const m of i.mesh) m.visible = see }
     this.renderer.shadowMap.needsUpdate = this.frame % QUALITY[this.tier].shade === 0
     if (phase === 'play') {
-      this.sound.frame(dt, room, this.day.night)
+      this.sound.frame(dt, room, this.day.night); if (!this.floor) this.water?.leak(this.pos, now)
       if (now > this.newsAt) void this.readNews()
       if (now - this.lastBeat > 11000 || (at.id !== this.lastPlace && now - this.lastBeat > 1500)) { this.lastPlace = at.id; void this.pulse() }
       this.send(now)
+      if (now > this.marksAt && at.id === 'garden') void this.readMarks()
       for (const [w, due] of this.paintDue) if (now > due) { this.paintDue.delete(w); void this.fetchWall(w) }
       // One wall every 15 seconds, in turn, in case the news of a drawing got lost
       if (now > this.wallAt) { this.wallAt = now + 15000; const next = paintWalls.map((w) => w.id).sort((a, b) => (this.walled.get(a) ?? 0) - (this.walled.get(b) ?? 0))[0]; void this.fetchWall(next) }
@@ -1052,6 +1188,7 @@ export class Game {
   private indoors(id: PlaceId) {
     if (this.floor) return true
     const { x, z } = this.pos
+    if (id === 'auditorium') return true
     if (id === 'library') return z < frontD
     if (id === 'gym') return z < frontK
     if (id === 'canteen') return true
@@ -1060,7 +1197,7 @@ export class Game {
   }
   private move(dt: number) {
     const k = this.keys, wish = new THREE.Vector3()
-    const locked = !!this.ride || !!this.beat || !!this.seated || this.activity === 'cricket' || !!this.ui.panel || !!this.ui.paint || !!this.emote || (this.activity === 'basketball' && this.hoop.charging)
+    const locked = !!this.entering || !!this.ride || !!this.beat || !!this.seated || this.activity === 'cricket' || !!this.ui.panel || !!this.ui.paint || !!this.emote || (this.activity === 'basketball' && this.hoop.charging)
     if (this.emote && (performance.now() > this.emote.until || ['KeyW', 'KeyA', 'KeyS', 'KeyD'].some((q) => k.has(q)) || Math.hypot(this.stick.x, this.stick.y) > 0.3)) this.emote = null
     if (!this.emote) this.meeting = undefined
     if (this.seated && ['KeyW', 'KeyA', 'KeyS', 'KeyD'].some((q) => k.has(q))) this.leave()
@@ -1087,13 +1224,14 @@ export class Game {
       if (mate.other && performance.now() > mate.start + 1200 && (mate.other.peer.anim === 'walk' || mate.other.peer.anim === 'run')) this.emote = null
     }
     if (this.ride) rode = this.lifting(dt)
+    else if (this.entering) rode = this.walkIn(dt)
     else if (this.beat) this.pos.copy(this.beat.at)
     else if (this.seated) this.pos.copy(this.seated.at)
     else {
       const next = { x: this.pos.x + this.vel.x * dt, z: this.pos.z + this.vel.z * dt }
       this.hit.push(next, this.pos.y, 0.3)
       if (this.activity === 'badminton') { const c = shuttleCourt, s = this.shuttle.side; next.x = clamp(next.x, c.x - 3.8, c.x + 3.8); next.z = s > 0 ? clamp(next.z, c.z + 0.4, c.z + 7.6) : clamp(next.z, c.z - 7.6, c.z - 0.4) }
-      const ring = this.floor ? gallery(placeAt(this.pos.x, this.pos.z).id) : null
+      const ring = this.floor ? gallery(this.here.id) : null
       if (ring) {
         next.x = clamp(next.x, ring.x0 + 0.35, ring.x1 - 0.35); next.z = clamp(next.z, ring.z0 + 0.35, ring.z1 - 0.35)
         // Keep behind the parapet: leave the courtyard by the nearest side
@@ -1102,12 +1240,12 @@ export class Game {
       } else this.floor = 0
       next.x = clamp(next.x, edge[0] + 0.6, edge[1] - 0.6); next.z = clamp(next.z, edge[2] + 0.6, edge[3] + 0.5)
       this.pos.x = next.x; this.pos.z = next.z
-      const g = this.floor ? this.floor * STOREY : floorAt(next.x, next.z)
+      const g = this.floor ? this.floor * STOREY : floorAt(next.x, next.z, this.pos.y)
       if (this.air) { this.vy -= 12 * dt; this.pos.y += this.vy * dt; if (this.pos.y <= g) { this.pos.y = g; this.air = false; this.vy = 0 } }
       else this.pos.y += (g - this.pos.y) * Math.min(1, dt * 14)
       if (this.activity && this.activity !== 'badminton' && this.activity !== 'cricket') { const f = this.activity === 'football'; if (Math.hypot(this.pos.x - (f ? goal.x : court.x), this.pos.z - (f ? goal.spot : court.z)) > (f ? 28 : 19)) this.leave() }
     }
-    if (this.ride) this.vel.set(0, 0, 0)
+    if (this.ride || this.entering) this.vel.set(0, 0, 0)
     else if (mate) { const p = mate.act ? mate.to : mate.who.root.position; this.yaw += turn(this.yaw, Math.atan2(p.x - this.pos.x, p.z - this.pos.z)) * Math.min(1, dt * 9) }
     else if (this.beat) this.yaw = this.beat.yaw
     else if (this.seated) this.yaw = this.seated.yaw
@@ -1285,7 +1423,7 @@ export class Game {
       // Older versions of the game show a rider as someone running
       if (this.riding.peer(p.id, o.person, p.anim === 'ride', o.pos, o.yaw, speed, dt)) { o.person.ground = undefined; o.person.gaze = 0; o.person.update(dt, 0); continue }
       const far = o.pos.distanceToSquared(this.camera.position)
-      o.person.ground = far < 200 && Math.abs(floorAt(o.pos.x, o.pos.z) - o.pos.y) < 0.6 ? floorAt : undefined
+      o.person.ground = far < 200 && Math.abs(floorAt(o.pos.x, o.pos.z, o.pos.y) - o.pos.y) < 0.6 ? floorAt : undefined
       if (far < 2500 || this.frame % 3 === 0) o.person.update(far < 2500 ? dt : dt * 3, p.activity === 'treadmill' ? 3.6 : speed > 0.25 ? speed : 0, p.anim === 'jump')
     }
   }
@@ -1329,8 +1467,17 @@ export class Game {
       c.position.set(l.x + 0.55, y + 1.75, l.z + 3); c.lookAt(l.x - 0.05, y + 1.15, l.z - 0.4); this.cam = 2.4
       return
     }
-    const room = this.indoors(placeAt(this.pos.x, this.pos.z).id), y = this.look.yaw, pitchA = this.look.pitch
+    if (this.entering) {
+      // Waits on the far side and watches the doors open
+      const d = this.entering.door, inward = this.entering.inward
+      c.position.set(d.x + (inward ? -3.5 : 2.9), 1.75, d.z + 1.05); c.lookAt(d.x + (inward ? 0.2 : -0.2), 1.1, d.z)
+      if (this.hero) this.hero.root.visible = true
+      return
+    }
+    const y = this.look.yaw, pitchA = this.look.pitch, room = this.indoors(this.here.id)
     let dist = room ? Math.min(this.look.dist, 2.5) : this.look.dist, side = 0.42, up = 1.55
+    // Facing the player while they choose clothes, standing to the left of the panel
+    if (this.ui.panel === 'look') { this.look.yaw = this.yaw + Math.PI; this.look.pitch = -0.1; dist = 2.6; side = c.aspect > 1 ? 0.75 : 0; up = c.aspect > 1 ? 1.2 : 0.75 }
     if (this.activity === 'cricket') { dist = 3.1; side = this.bat.role === 'bat' ? 0.55 : 0.5; up = 1.75 }
     if (this.activity === 'badminton') { dist = 4.4; side = 0; up = 2.1 }
     if (this.seated || this.beat?.anim === 'sit') up = 1.15
@@ -1406,13 +1553,14 @@ export class Game {
     return { events: this.venues.map((v) => [v.x, v.z] as [number, number]), job: this.job ? this.job.spots.filter((_, k) => !this.job!.done.has(k)) : [], peers: [...this.peers.values()].filter((o) => o.pos).map((o) => [o.pos.x, o.pos.z] as [number, number]), look: this.look.yaw }
   }
   /** Used by tests and the title screen to place the player. */
-  teleport(x: number, z: number, yaw = this.yaw, pitch = -0.08) { this.floor = 0; this.pos.set(x, floorAt(x, z), z); this.yaw = this.look.yaw = yaw; this.look.pitch = pitch; this.cam = this.look.dist; this.vel.set(0, 0, 0) }
+  teleport(x: number, z: number, yaw = this.yaw, pitch = -0.08, y = 0) { this.floor = 0; this.pos.set(x, floorAt(x, z, y), z); this.yaw = this.look.yaw = yaw; this.look.pitch = pitch; this.cam = this.look.dist; this.vel.set(0, 0, 0) }
   dispose() {
     this.dead = true
     cancelAnimationFrame(this.raf)
     this.stop.forEach((f) => f())
     this.voice?.stop()
     this.live?.leave()
+    this.water?.dispose()
     this.sound.stop()
     this.renderer.dispose()
     this.renderer.domElement.remove()

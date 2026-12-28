@@ -9,7 +9,10 @@ import Hub from './Hub'
 import Leaderboard from './Leaderboard'
 import { chores, court, edge, foods, ground, library, gym, canteen, hostel, people, pitch, wings } from './plan'
 import SignIn from './SignIn'
+import Water from './Water'
 import LinkedIn from './LinkedIn'
+import MarkForm from './MarkForm'
+import Wardrobe from './Wardrobe'
 import { arrival, tidyAddress } from '../client'
 import type { Social } from './social'
 import { MicButton, VoicePanel } from './VoicePanel'
@@ -118,12 +121,14 @@ function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Soc
     )
   const me = ui.me
   if (!me) return null
-  const s = ui.sport
+  const s = ui.sport, water = game.water && <Water water={game.water} open={ui.panel === 'water'} close={close} touch={touch} locked={ui.locked} stick={game.stick} />
+  if (ui.panel === null && game.water?.on) return <>{water}<p className={css.toast} role="status">{ui.toast}</p></>
   const links = [
     { panel: 'jobs' as const, key: 'J', name: 'Chores', count: 0 },
     { panel: 'news' as const, key: 'N', name: 'Notice board', count: ui.unread },
     { panel: 'people' as const, key: 'P', name: 'People', count: ui.asks },
     { panel: 'board' as const, key: 'Tab', name: 'Leaderboard', count: 0 },
+    { panel: 'look' as const, key: 'L', name: 'Look', count: 0 },
     ...(ui.practice ? [] : [{ panel: 'chat' as const, key: 'T', name: 'Chat', count: 0 }]),
     ...(game.voice?.ui.ready ? [{ panel: 'voice' as const, key: 'K', name: 'Voice', count: 0 }] : []),
     { panel: 'help' as const, key: 'H', name: 'Help', count: 0 },
@@ -177,6 +182,7 @@ function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Soc
           {ui.prompt.hold > 0 && <i style={{ width: `${ui.prompt.hold * 100}%` }} />}
         </p>
       )}
+      {water}
       <p className={css.toast} role="status">{ui.toast}</p>
       {!ui.locked && !ui.looked && !ui.panel && !ui.paint && !touch && <p className={css.click}>Click the campus to look around with the mouse</p>}
       {(ui.chat.length > 0 || ui.panel === 'chat') && !ui.practice && <Chat game={game} ui={ui} />}
@@ -196,6 +202,9 @@ function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Soc
           {game.voice ? <VoicePanel game={game} voice={game.voice} /> : <p>Voice works on the live campus.</p>}
         </Panel>
       )}
+      {ui.entering && <div className={css.arrive} role="status"><b>{ui.entering}</b></div>}
+      {ui.panel === 'look' && <Wardrobe game={game} ui={ui} />}
+      {ui.panel === 'mark' && <MarkForm game={game} ui={ui} close={close} />}
       {ui.panel === 'lift' && (
         <Panel title="Choose a floor" close={close}>
           <div className={css.floors}>{[4, 3, 2, 1, 0].map((f) => <button key={f} disabled={f === game.level()} onClick={() => game.goTo(f)}><b>{f || 'G'}</b> {f ? `Floor ${f}` : 'Ground floor'}{f === game.level() ? ', you are here' : ''}</button>)}</div>
@@ -240,7 +249,7 @@ function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Soc
           </ul>
           <p>Time on campus earns points. Cricket, football, basketball and badminton pay 5 tokens a minute, which buy food in the canteen. Food restores energy.</p>
           <p>Anyone can ride a cycle from the stand by the gate. From level 2 you can design your own in the workshop beside it, and a place in the stand is kept for you.</p>
-          <p>The library opens at level 2 and the gym at level 3. Blocks A, B and C have club stalls in their courtyards, and stairs and a lift to the upper floors. A campus day lasts 15 minutes.</p>
+          <p>Press L to change your look, three times in all. The wall of remembrance at the south end takes one name plate from you, for good. The library opens at level 2. The gym and the auditorium above the library open at level 3. Blocks A, B and C have club stalls in their courtyards, and stairs and a lift to the upper floors. A campus day lasts 15 minutes.</p>
           {me.admin && <p><a href="/play/admin">Open the admin page</a></p>}
           <span className={css.ends}><button className={css.main} onClick={close}>Start walking</button>{opt.signOut && <button onClick={() => void opt.signOut!().then(() => location.reload())}>Sign out</button>}</span>
         </Panel>
@@ -384,10 +393,10 @@ function Touch({ game, ui }: { game: Game; ui: Ui }) {
   const pad = useRef<HTMLDivElement>(null), [at, move] = useState([0, 0])
   const go = (e: React.PointerEvent) => {
     const r = pad.current!.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * 2 - 1, y = (e.clientY - r.top) / r.height * 2 - 1, d = Math.max(1, Math.hypot(x, y))
-    game.stick = { x: x / d, y: -y / d }
+    Object.assign(game.stick, { x: x / d, y: -y / d })
     move([x / d, y / d])
   }
-  const end = () => { game.stick = { x: 0, y: 0 }; move([0, 0]) }
+  const end = () => { Object.assign(game.stick, { x: 0, y: 0 }); move([0, 0]) }
   const key = (code: string) => ({ onPointerDown: (e: React.PointerEvent) => { e.currentTarget.setPointerCapture(e.pointerId); game.hold(code, true) }, onPointerUp: () => game.hold(code, false), onPointerCancel: () => game.hold(code, false) })
   return (
     <div className={css.touch}>

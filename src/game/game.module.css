@@ -152,6 +152,27 @@
 /* app/style.css gives every nav button a fixed size, which pushed "Menu" out of its box */
 @media (pointer: coarse) { .root .menu button { display: block; width: auto; height: auto; } }
 
+/* Changing your look: a panel beside the player, who stays in view */
+.wardrobe { position: absolute; z-index: 50; right: 16px; top: 16px; bottom: 16px; width: min(380px, 46vw); overflow: auto; touch-action: pan-y; display: flex; flex-direction: column; gap: 12px; padding: 18px 20px; border-radius: 10px; background: rgb(20 27 25 / 94%); }
+.wardrobe h2 { margin: 0; }
+.wardrobe nav { display: flex; flex-wrap: wrap; gap: 6px; }
+.root .wardrobe nav button { min-height: 40px; padding: 0 12px; }
+.wardrobe fieldset, .card fieldset { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0; padding: 0; border: 0; }
+.wardrobe legend, .card legend { margin-bottom: 6px; padding: 0; font-weight: 600; }
+.root .wardrobe fieldset button { min-height: 38px; padding: 0 12px; }
+.root .wardrobe button.dot, .root .card button.dot { width: 34px; min-height: 34px; height: 34px; padding: 0; border-radius: 50%; border: 1px solid rgb(255 255 255 / 35%); }
+.root .wardrobe button[aria-pressed='true'] { border-color: #e8b34a; }
+.root .wardrobe button.dot[aria-pressed='true'], .root .card button.dot[aria-pressed='true'] { outline: 3px solid #e8b34a; outline-offset: 2px; }
+.card label { display: grid; gap: 6px; width: 100%; }
+.card input:not([type]) { min-height: 44px; padding: 8px 12px; border: 1px solid rgb(255 255 255 / 30%); border-radius: 6px; background: #0e1412; color: inherit; font: inherit; user-select: text; -webkit-user-select: text; }
+@media (orientation: portrait) { .wardrobe { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-height: 52dvh; } }
+@media (pointer: coarse) and (orientation: landscape) { .wardrobe { top: 6px; bottom: 6px; right: 6px; gap: 8px; padding: 10px 14px; } }
+
+/* Walking into a classroom: the name of the room, with the picture darkened at the edges */
+.arrive { position: absolute; inset: 0; z-index: 30; pointer-events: none; display: grid; place-items: end center; padding-bottom: 16vh; background: radial-gradient(ellipse at center, transparent 45%, rgb(0 0 0 / 70%)); animation: arrive 2.7s ease both; }
+.arrive b { font-size: clamp(24px, 4vw, 44px); letter-spacing: 0.04em; text-shadow: 0 2px 12px #000; }
+@keyframes arrive { 0% { opacity: 0; } 18%, 80% { opacity: 1; } 100% { opacity: 0; } }
+
 .cycle { position: absolute; z-index: 40; top: 50%; right: 24px; transform: translateY(-50%); width: min(380px, 46vw); max-height: calc(100dvh - 32px); overflow: auto; touch-action: pan-y; box-sizing: border-box; display: grid; gap: 14px; padding: 20px 22px; border-radius: 10px; background: rgb(20 27 25 / 92%); }
 .cycle h2 { font-size: 28px; font-weight: 700; }
 .cycle > div { display: grid; gap: 6px; }
