@@ -163,8 +163,8 @@ export class Colliders {
           }
         }
   }
-  /** Distance a ray travels before it meets a wall, up to max. */
-  ray(o: THREE.Vector3, d: THREE.Vector3, max: number) {
+  /** Distance a ray travels before it meets something solid, up to max. walls leaves out posts, pillars and trunks. */
+  ray(o: THREE.Vector3, d: THREE.Vector3, max: number, walls = false) {
     let best = max
     const seen = new Set<Box>(), steps = Math.ceil(max / 2)
     for (let k = 0; k <= steps; k++) {
@@ -172,6 +172,7 @@ export class Colliders {
       for (const b of this.near(o.x + d.x * t, o.z + d.z * t)) {
         if (seen.has(b)) continue
         seen.add(b)
+        if (walls && Math.max(b.x1 - b.x0, b.z1 - b.z0) < 0.8) continue
         let lo = 0, hi = best
         for (const [p, v, a, c] of [[o.x, d.x, b.x0, b.x1], [o.y, d.y, b.y0, b.y1], [o.z, d.z, b.z0, b.z1]]) {
           if (Math.abs(v) < 1e-6) { if (p < a || p > c) hi = -1; continue }

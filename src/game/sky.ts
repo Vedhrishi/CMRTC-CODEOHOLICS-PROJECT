@@ -37,7 +37,9 @@ export class DayNight {
   private envScene = new THREE.Scene()
   private envGround: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>
   private pmrem: THREE.PMREMGenerator
-  private target?: THREE.WebGLRenderTarget
+  private target?: THREE.WebGLCubeRenderTarget
+  private cube = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType, generateMipmaps: false })
+  private eye = new THREE.CubeCamera(0.1, 1000, this.cube)
   private lastEnv = -99
   private dome: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>
   private points: THREE.PointLight[] = []
@@ -133,9 +135,11 @@ export class DayNight {
     this.renderer.toneMappingExposure = mix(mix(1.05, 0.56, day) * (1 - 0.16 * step(up, 0.5, 0.8)) + 0.2 * (1 - step(up, 0.2, 0.42)) * day, mix(0.8, 0.66, day), this.inside)
     this.mats.litglass.emissiveIntensity = night * 1.5
     this.mats.lamp.emissiveIntensity = 0.6 + night * 4
-    if (Math.abs(hour - this.lastEnv) > 0.12 || !this.target) this.bake(hour, day, night)
+    if (Math.abs(hour - this.lastEnv) > (this.dir.y < 0.3 ? 0.12 : 0.3) || !this.target) this.bake(hour, day, night)
     this.light(focus, night)
   }
+  /** Draws the sky's light again, for example after the browser lost the graphics card for a moment. */
+  refresh() { this.target = undefined; this.lastEnv = -99 }
   private bake(hour: number, day: number, night: number) {
     this.lastEnv = hour
     const u = this.envSky.material.uniforms
@@ -144,11 +148,11 @@ export class DayNight {
     this.envSky.visible = night < 0.9
     this.envScene.background = new THREE.Color(0.02, 0.03, 0.06)
     const exp = this.renderer.toneMappingExposure
-    const next = this.pmrem.fromScene(this.envScene, 0, 0.1, 1000)
+    this.eye.update(this.renderer, this.envScene)
     this.renderer.toneMappingExposure = exp
-    this.scene.environment = next.texture
-    this.target?.dispose()
-    this.target = next
+    // Always the same texture. A new one each time would make every material on campus prepare itself again, which drops frames
+    this.target = this.pmrem.fromCubemap(this.cube.texture, this.target)
+    this.scene.environment = this.target.texture
   }
   /** Hands the few real lights to whichever lamps are nearest. */
   private light(f: THREE.Vector3, night: number) {

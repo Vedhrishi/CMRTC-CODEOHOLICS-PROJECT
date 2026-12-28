@@ -57,7 +57,7 @@ function palm(): Part[] {
 
 export class Flora {
   group = new THREE.Group()
-  private sets: { spots: Spot[]; near: THREE.InstancedMesh[]; far: THREE.InstancedMesh[]; rest: THREE.InstancedMesh[] }[] = []
+  private sets: { spots: Spot[]; at: THREE.Matrix4[]; round: THREE.Sphere[]; group: number[]; seen: boolean[]; meshes: THREE.InstancedMesh[][] }[] = []
   private last = new THREE.Vector3(1e6, 0, 0)
   constructor(private trees: Spot[]) {}
   async load(loader: GLTFLoader, base: string) {
@@ -89,10 +89,18 @@ export class Flora {
       sway(p.material, kind === 'bush' ? 0.02 : 0.006, kind === 'palm')
       const m = new THREE.InstancedMesh(p.geometry, p.material, spots.length)
       m.castShadow = shadow; m.receiveShadow = true; m.frustumCulled = false; m.count = 0
+      // Plants in view come first in the list, so the picture can stop there while the shadows use all of them
+      m.onBeforeRender = () => { m.count = m.userData.seen }
+      m.onBeforeShadow = () => { m.count = m.userData.all }
+      m.onAfterRender = m.onAfterShadow = () => { m.count = m.userData.all }
+      m.userData = { seen: 0, all: 0 }
       this.group.add(m)
       return m
     })
-    this.sets.push({ spots, near: make(near, true), far: near === far ? [] : make(far, kind !== 'bush'), rest: near === far || kind === 'bush' ? [] : make(far, false) })
+    const o = new THREE.Object3D(), tall = kind === 'bush' ? 1 : 3.4
+    const at = spots.map((t) => { o.position.set(t.x, heightAt(t.x, t.z) - 0.04, t.z); o.rotation.y = t.r; o.scale.setScalar(t.s); o.updateMatrix(); return o.matrix.clone() })
+    const round = spots.map((t, k) => new THREE.Sphere(new THREE.Vector3(t.x, at[k].elements[13] + tall * t.s, t.z), tall * 1.9 * t.s))
+    this.sets.push({ spots, at, round, group: spots.map(() => 0), seen: spots.map(() => true), meshes: [make(near, true), near === far ? [] : make(far, kind !== 'bush'), near === far || kind === 'bush' ? [] : make(far, false)] })
   }
   private grass() {
     const t = canvasTexture(256, 128, (c, w, h) => { for (let k = 0; k < 90; k++) { const x = 8 + Math.random() * (w - 16), l = 34 + Math.random() * 84; c.strokeStyle = ['#6f8f3a', '#86a145', '#58772d', '#a3a758'][k % 4]; c.lineWidth = 2.4; c.beginPath(); c.moveTo(x, h); c.quadraticCurveTo(x + 2, h - l * 0.6, x + (Math.random() - 0.5) * 34, h - l); c.stroke() } })
@@ -116,22 +124,26 @@ export class Flora {
     }
   }
   /** Full trees close to the player, light ones beyond, and no shadows where the sun's shadow map doesn't reach. */
-  update(focus: THREE.Vector3, reach: number, force = false) {
-    if (!force && this.last.distanceToSquared(focus) < 16) return
-    this.last.copy(focus)
-    const o = new THREE.Object3D()
+  update(focus: THREE.Vector3, reach: number, view?: THREE.Frustum) {
+    const moved = this.last.distanceToSquared(focus) >= 16 || reach !== this.reach
+    if (moved) { this.last.copy(focus); this.reach = reach }
     for (const s of this.sets) {
-      let n = 0, f = 0, e = 0
-      for (const t of s.spots) {
-        o.position.set(t.x, heightAt(t.x, t.z) - 0.04, t.z); o.rotation.y = t.r; o.scale.setScalar(t.s); o.updateMatrix()
+      let changed = moved
+      if (moved) s.spots.forEach((t, k) => {
         const d = (t.x - focus.x) ** 2 + (t.z - focus.z) ** 2
-        if (!s.far.length || (!t.light && d < reach * reach * (t.kind === 'bush' ? 0.3 : 1))) { for (const m of s.near) m.setMatrixAt(n, o.matrix); n++ }
-        else if (s.rest.length && d > SHADED * SHADED) { for (const m of s.rest) m.setMatrixAt(e, o.matrix); e++ }
-        else { for (const m of s.far) m.setMatrixAt(f, o.matrix); f++ }
-      }
-      for (const m of s.near) { m.count = n; m.instanceMatrix.needsUpdate = true }
-      for (const m of s.far) { m.count = f; m.instanceMatrix.needsUpdate = true }
-      for (const m of s.rest) { m.count = e; m.instanceMatrix.needsUpdate = true }
+        s.group[k] = !s.meshes[1].length || (!t.light && d < reach * reach * (t.kind === 'bush' ? 0.3 : 1)) ? 0 : s.meshes[2].length && d > SHADED * SHADED ? 2 : 1
+      })
+      for (let k = 0; k < s.spots.length; k++) { const v = !view || view.intersectsSphere(s.round[k]); if (v !== s.seen[k]) { s.seen[k] = v; changed = true } }
+      if (!changed) continue
+      s.meshes.forEach((list, g) => {
+        let n = 0
+        for (const v of [true, false]) {
+          for (let k = 0; k < s.spots.length; k++) if (s.group[k] === g && s.seen[k] === v) { for (const m of list) m.setMatrixAt(n, s.at[k]); n++ }
+          for (const m of list) m.userData[v ? 'seen' : 'all'] = n
+        }
+        for (const m of list) { m.count = n; m.instanceMatrix.needsUpdate = true }
+      })
     }
   }
+  private reach = 0
 }

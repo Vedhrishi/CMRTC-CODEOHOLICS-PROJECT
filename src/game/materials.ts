@@ -12,6 +12,26 @@ export function canvasTexture(w: number, h: number, draw: Draw, repeat = false) 
   return t
 }
 
+/** Halves large pictures before they reach the graphics card, for phones with little memory. */
+export function shrink(root: THREE.Object3D) {
+  root.traverse((o) => {
+    for (const m of [(o as THREE.Mesh).material].flat()) {
+      if (!m) continue
+      for (const t of Object.values(m) as THREE.Texture[]) {
+        const i = t?.isTexture && (t.image as (CanvasImageSource & { width: number; height: number }) | null)
+        // Boards are drawn on again later, so they keep their canvas
+        if (!i || t.userData.keep || small.has(t.source) || !(i.width > 256 && i.height > 100)) continue
+        small.add(t.source)
+        const c = document.createElement('canvas')
+        c.width = Math.ceil(i.width / 2); c.height = Math.ceil(i.height / 2)
+        c.getContext('2d')!.drawImage(i, 0, 0, c.width, c.height)
+        t.image = c; t.anisotropy = 2; t.needsUpdate = true
+      }
+    }
+  })
+}
+const small = new WeakSet<object>()
+
 /** Everything glowing after dark shares these, so the day cycle can switch them on together. */
 export type Materials = Record<string, THREE.MeshStandardMaterial>
 
@@ -141,8 +161,9 @@ export function makeMaterials(base: string, loader: THREE.TextureLoader) {
 
 /** Flat lettering placed on a wall. */
 export function sign(text: string, w: number, h: number, o: { bg?: string; fg?: string; font?: string; sub?: string; glow?: boolean; logo?: boolean } = {}) {
-  const px = Math.min(2048, Math.round((w / h) * 256))
-  const map = canvasTexture(px, 256, (c, W, H) => {
+  // Small signs need fewer dots
+  const tall = h > 0.6 ? 256 : 128, px = Math.min(2048, Math.round((w / h) * tall))
+  const map = canvasTexture(px, tall, (c, W, H) => {
     if (o.bg) { c.fillStyle = o.bg; c.fillRect(0, 0, W, H) }
     c.textAlign = 'center'; c.textBaseline = 'middle'
     c.fillStyle = o.fg ?? '#fff'

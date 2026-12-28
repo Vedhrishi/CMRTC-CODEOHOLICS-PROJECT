@@ -8,7 +8,9 @@ Open `/play`. Without Supabase settings it runs as a practice game saved in the 
 - `Game.tsx` draws the menus over the 3D view.
 - `npm run build:play` writes the practice game to `dist/play` as plain files.
 
-The game never draws more than 60 frames a second. When a computer falls behind, it lowers sharpness, shadow detail and nearby tree detail before it lets the rate drop.
+The game never draws more than 60 frames a second. When a computer falls behind, it steps down through `QUALITY` in `engine.ts` (sharpness, shadows, nearby trees), and it steps back up after a long smooth stretch. Phones start two steps down with half-size pictures. Everything is prepared behind the loading bar, except the campus people, who arrive a moment later.
+
+Browsers keep the files in `public/game` for a year. `next.config.mjs` puts a new version in their address whenever one of them changes.
 
 Blocks A, B and C have stairs and a lift to a gallery on every floor; the rooms up there stay shut. The lift asks which floor to go to.
 

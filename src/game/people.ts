@@ -89,6 +89,7 @@ export class Person {
   constructor(body: THREE.Object3D, clips: THREE.AnimationClip[], public id: string) {
     this.tilt.add(body); this.root.add(this.tilt)
     body.traverse((o) => { if (o.name.startsWith('Bip01')) this.bones[o.name.replace('Bip01_', '').replace('Bip01', 'root')] = o })
+    body.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) this.skins.push(o as THREE.Mesh) })
     this.mixer = new THREE.AnimationMixer(body)
     for (const c of clips) this.actions.set(c.name, this.mixer.clipAction(c))
     this.line()
@@ -100,6 +101,9 @@ export class Person {
     this.actions.get(this.own('idle'))!.time = Math.random() * 5
   }
   bone(name: string) { return this.bones[name] }
+  private skins: THREE.Mesh[] = []
+  /** Draws the body or leaves it out, with or without its shadow in the sun. */
+  show(seen: boolean, shade: boolean) { for (const m of this.skins) { m.visible = seen; m.castShadow = shade } }
   /** Women have their own version of most movements. */
   private own(name: string) { return female.has(this.id) && this.actions.has('f_' + name) ? 'f_' + name : name }
   /** Finds the moment in each gait when the left foot is furthest forward, so they can blend in step. */

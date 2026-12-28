@@ -5,7 +5,7 @@ import type { Activity, Art, Character, Chore, Food } from './client'
 import { Flora, wind } from './flora'
 import { Colliders } from './kit'
 import type { Greet, Live, LiveEvent, LiveState, Peer } from './live'
-import { canvasTexture, sign, makeMaterials, type Materials } from './materials'
+import { canvasTexture, shrink, sign, makeMaterials, type Materials } from './materials'
 import { People, Person, type Anim } from './people'
 import { DELAY, Track } from './track'
 import { benchSeats, chores, edge, floorAt, foods, frontD, frontK, gym, heightAt, inside, noticeBoards, library, paintWalls, people, pitch, placeAt, places, wings, PLINTH, court, gallery, liftAt, goal, STOREY, type ChoreId, type PlaceId } from './plan'
@@ -55,6 +55,15 @@ export const modelOf = (c: { model?: unknown } | null | undefined) => (typeof c?
 const clamp = THREE.MathUtils.clamp
 const turn = (a: number, b: number) => ((((b - a) % (Math.PI * 2)) + Math.PI * 3) % (Math.PI * 2)) - Math.PI
 
+/** From best to lightest: sharpness, shadow size, frames between shadow updates, metres of full trees, and metres at which people cast shadows. */
+const QUALITY = [
+  { scale: 1, shadow: 2048, shade: 2, reach: 26, people: 40 },
+  { scale: 0.85, shadow: 2048, shade: 2, reach: 24, people: 32 },
+  { scale: 0.72, shadow: 1024, shade: 3, reach: 18, people: 24 },
+  { scale: 0.6, shadow: 1024, shade: 3, reach: 12, people: 16 },
+  { scale: 0.5, shadow: 1024, shade: 4, reach: 7, people: 10 },
+]
+
 export class Game {
   ui: Ui = { phase: 'loading', progress: 0, me: null, place: 'Campus', clock: '', night: false, prompt: null, near: '', toast: '', sport: null, job: null, panel: null, paint: null, players: 1, fps: 60, scale: 1, locked: false, model: 'arjun', chat: [], practice: false, sound: true, looked: false, unread: 0, live: null }
   pos = new THREE.Vector3(0, 0, -4)
@@ -85,6 +94,7 @@ export class Game {
   private vy = 0
   floor = 0
   private looked = 0
+  private swing = 0
   private kicked = 9
   private tread = 0
   private wide = 0
@@ -129,8 +139,17 @@ export class Game {
   private last = 0
   private frame = 0
   private slow = 16.7
-  private calm = 0
+  /** Phones and tablets start with lighter graphics. */
+  private lite = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
+  private tier = this.lite ? 2 : 0
+  private late = 0
+  private counted = 0
+  private span = 0
+  private good = 0
+  private patience = 10
+  private resized = true
   private uiDue = 0
+  private behind = 0
   private toastUntil = 0
   private dead = false
   private stop: (() => void)[] = []
@@ -156,6 +175,9 @@ export class Game {
   // ---------------------------------------------------------------- Loading
   async load() {
     const manager = new THREE.LoadingManager(), tl = new THREE.TextureLoader(manager)
+    // The version lets browsers keep these files between visits
+    const v = process.env.NEXT_PUBLIC_GAME_FILES
+    if (v) for (const m of [manager, THREE.DefaultLoadingManager]) m.setURLModifier((u) => (u.startsWith(this.opt.base) && !u.includes('?') ? `${u}?v=${v}` : u))
     this.mats = makeMaterials(this.opt.base, tl)
     this.campus = buildCampus(this.mats, this.terrain(tl))
     this.boards()
@@ -164,21 +186,51 @@ export class Game {
     for (const w of wings) for (let f = 0; f < 5; f++) this.doorsTo(w.id, f, 0)
     this.liftDoors.frustumCulled = false; this.scene.add(this.liftDoors)
     this.scene.add(this.campus.group, this.walls.group, this.jobMarks, this.flags)
-    this.day = new DayNight(this.renderer, this.scene, this.mats, this.campus.lamps, 5)
+    this.day = new DayNight(this.renderer, this.scene, this.mats, this.campus.lamps, this.lite ? 2 : 5)
     this.set({ progress: 0.25 })
     this.flora = new Flora(this.campus.trees)
     this.scene.add(this.flora.group)
     this.gear()
     let done = 0
-    const jobs: Promise<unknown>[] = [this.flora.load(this.loader, this.opt.base), this.props(), this.people.moves(), this.cast(), new Promise<void>((ok) => { manager.onLoad = () => ok(); manager.onError = (u) => console.warn('Missing file', u) })]
+    const jobs: Promise<unknown>[] = [this.flora.load(this.loader, this.opt.base), this.props(), this.people.moves(), new Promise<void>((ok) => { manager.onLoad = () => ok(); manager.onError = (u) => console.warn('Missing file', u) })]
     await Promise.all(jobs.map((j) => j.then(() => this.set({ progress: 0.25 + (0.7 * ++done) / jobs.length }))))
     if (this.dead) return
-    this.flora.update(this.pos, 26, true)
+    this.flora.update(this.pos, QUALITY[this.tier].reach)
     this.listen()
     this.resize()
+    await this.warm()
+    if (this.dead) return
+    void this.cast().catch((e) => console.warn('Some campus people are missing', e))
     this.due = performance.now()
     this.loop(this.due)
   }
+  /** Prepares every material, texture and shape behind the loading bar, so walking somewhere new never pauses the game. */
+  private async warm() {
+    const hidden: THREE.Object3D[] = [], culled: THREE.Object3D[] = []
+    this.scene.traverse((o) => {
+      if (!o.visible) { o.visible = true; hidden.push(o) }
+      if (o.frustumCulled) { o.frustumCulled = false; culled.push(o) }
+    })
+    if (this.lite) shrink(this.scene)
+    this.view(0)
+    this.day.setShadow(QUALITY[this.tier].shadow)
+    this.day.update(0, this.now(), this.pos, false, 16.9)
+    try { await this.renderer.compileAsync(this.scene, this.camera) } catch { /* the first frames prepare the rest */ }
+    if (!this.dead) { this.renderer.shadowMap.needsUpdate = true; this.renderer.render(this.scene, this.camera) }
+    for (const o of hidden) o.visible = false
+    for (const o of culled) o.frustumCulled = true
+  }
+  /** Prepares one person before they first appear. */
+  private async ready(p: Person) {
+    if (this.lite) shrink(p.root)
+    const maps = new Set<THREE.Texture>()
+    p.root.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; for (const t of [m?.map, m?.normalMap, m?.roughnessMap, m?.metalnessMap]) if (t) maps.add(t) })
+    // One picture at a time, so none of them holds up a frame for long
+    for (const t of maps) { if (this.warmed.has(t)) continue; this.warmed.add(t); this.renderer.initTexture(t); await new Promise((ok) => setTimeout(ok, 30)) }
+    try { await this.renderer.compileAsync(p.root, this.camera, this.scene) } catch { /* prepared when first drawn */ }
+    return p
+  }
+  private warmed = new WeakSet<THREE.Texture>()
   private terrain(tl: THREE.TextureLoader) {
     const t = (n: string, srgb: boolean) => { const x = tl.load(`${this.opt.base}tex/${n}.webp`); x.wrapS = x.wrapT = THREE.RepeatWrapping; x.anisotropy = 8; if (srgb) x.colorSpace = THREE.SRGBColorSpace; return x }
     const m = new THREE.MeshStandardMaterial({ map: t('earth_d', true), normalMap: t('earth_n', false), roughness: 0.96, color: 0xf6e6cf }), grass = { value: t('grass_d', true) }
@@ -235,7 +287,8 @@ export class Game {
       for (const s of [-1, 1]) { box(steel, 0.07, 2.5, 0.07, s * 1.2, 1.25); box(wood, 0.08, 1.46, 0.1, s * 1.12, 1.63) }
       for (const y of [0.94, 2.32]) box(wood, 2.32, 0.08, 0.1, 0, y)
       box(steel, 2.7, 0.05, 0.55, 0, 2.5)
-      const t = canvasTexture(1024, 620, () => {}), face = new THREE.Mesh(new THREE.PlaneGeometry(2.18, 1.32), new THREE.MeshStandardMaterial({ map: t, roughness: 0.9 })), back = new THREE.Mesh(face.geometry, wood)
+      const t = canvasTexture(1024, 620, () => {}); t.userData.keep = true
+      const face = new THREE.Mesh(new THREE.PlaneGeometry(2.18, 1.32), new THREE.MeshStandardMaterial({ map: t, roughness: 0.9 })), back = new THREE.Mesh(face.geometry, wood)
       face.position.set(0, 1.63, 0.03); back.position.set(0, 1.63, 0.02); back.rotation.y = Math.PI; face.receiveShadow = true
       g.add(face, back); g.position.set(x, floorAt(x, z), z); g.rotation.y = r; this.scene.add(g); this.boardFaces.push(t)
       // The board beside Block B carries Vedhrishi's name
@@ -324,12 +377,12 @@ export class Game {
   /** Staff and students who keep the campus from feeling empty. They earn nothing and block nobody. */
   private async cast() {
     const add = async (id: string, x: number, z: number, yaw: number, anim: Anim, path?: [number, number][], y = floorAt(x, z), near?: number) => {
-      const p = await this.people.make(id)
+      const p = await this.ready(await this.people.make(id))
+      if (this.dead) return
       p.root.position.set(x, y, z); p.root.rotation.y = yaw; p.anim = anim
       this.scene.add(p.root)
       const n: Npc = { p, path, i: 0, pause: 0, anim, near, yaw, turn: yaw, name: id === 'guard' ? 'the guard' : id === 'cleaner' ? 'the cleaner' : people.find((q) => q.id === id)!.name }
       this.npcs.push(n)
-      return n
     }
     await Promise.all([
       add('guard', 6.2, -3, -Math.PI / 2, 'idle'),
@@ -462,6 +515,7 @@ export class Game {
     on(window, 'keyup', (e: KeyboardEvent) => this.keys.delete(e.code))
     on(window, 'blur', () => { this.keys.clear(); this.mouse.down = false })
     on(window, 'resize', () => this.resize())
+    on(el, 'webglcontextrestored', () => this.day.refresh())
     on(document, 'pointerlockchange', () => this.set({ locked: document.pointerLockElement === el }))
     on(el, 'pointerdown', (e: PointerEvent) => {
       if (this.ui.phase !== 'play') return
@@ -481,7 +535,10 @@ export class Game {
       if (!locked && !this.mouse.down) return
       const dx = locked ? e.movementX : e.clientX - this.mouse.x, dy = locked ? e.movementY : e.clientY - this.mouse.y
       this.mouse.x = e.clientX; this.mouse.y = e.clientY
-      if (Math.abs(dx) > 300 || Math.abs(dy) > 300) return
+      // Browsers sometimes report one huge jump while the mouse is captured. Leave out a move that dwarfs the one before it
+      const jump = Math.hypot(dx, dy), was = this.swing
+      this.swing = jump
+      if (jump > 300 || (locked && jump > 90 && jump > was * 8 + 40)) return
       if ((this.looked += Math.abs(dx) + Math.abs(dy)) > 80) { this.looked = 0; this.inputs++ }
       if (!this.ui.looked) this.set({ looked: true })
       this.look.yaw -= dx * 0.0024; this.look.pitch = clamp(this.look.pitch - dy * 0.002, -1.1, 0.75)
@@ -835,9 +892,12 @@ export class Game {
   }
 
   // ---------------------------------------------------------------- Frame
-  resize() {
+  resize() { this.resized = true }
+  /** Sizing the canvas wipes it, so this happens right before a frame is drawn and never shows an empty one. */
+  private size() {
+    this.resized = false
     const w = this.host.clientWidth || innerWidth, h = this.host.clientHeight || innerHeight
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5) * this.ui.scale)
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5) * QUALITY[this.tier].scale)
     this.renderer.setSize(w, h)
     this.camera.aspect = w / h; this.camera.fov = w < h ? 68 : 55; this.camera.updateProjectionMatrix()
   }
@@ -852,11 +912,27 @@ export class Game {
     this.step(Math.min(0.05, ms / 1000))
     if (document.hidden) return
     this.slow += (Math.min(ms, 100) - this.slow) * 0.04
-    if (++this.calm < 45) return
-    if (this.slow > 18.4 && this.ui.scale > 0.5) { this.tune(Math.max(0.5, this.ui.scale * 0.88)) }
-    else if (this.slow < 17.1 && this.ui.scale < 1 && this.calm > 420) this.tune(Math.min(1, this.ui.scale * 1.08))
+    this.judge(ms)
   }
-  private tune(scale: number) { this.calm = 0; this.slow = 16.7; this.ui.scale = scale; this.day.setShadow(scale < 0.7 ? 1024 : 2048); this.resize() }
+  /** About every second: lowers the quality when many came late, and tries one level up again after a long smooth stretch. */
+  private judge(ms: number) {
+    this.counted++; this.span += Math.min(ms, 250)
+    if (ms > 21) this.late++
+    if (this.counted < 8 || (this.counted < 40 && this.span < 1500)) return
+    const share = this.late / this.counted
+    this.counted = this.late = this.span = 0
+    if (share > 0.25 && this.tier < QUALITY.length - 1) {
+      // Falling straight back means the higher level is too much here, so wait longer before the next try
+      if (this.good < 4) this.patience = Math.min(400, this.patience * 2)
+      this.good = 0
+      this.tune(this.tier + (share > 0.7 ? 2 : 1))
+    } else if (share > 0.05) this.good = Math.min(this.good, 4)
+    else if (++this.good > this.patience && this.tier > (this.lite ? 1 : 0)) { this.good = 0; this.tune(this.tier - 1) }
+  }
+  private tune(tier: number) {
+    this.tier = Math.min(QUALITY.length - 1, tier); this.ui.scale = QUALITY[this.tier].scale
+    this.day.setShadow(QUALITY[this.tier].shadow); this.resize()
+  }
   met = ''
   /** On-screen controls for phones. */
   stick = { x: 0, y: 0 }
@@ -876,9 +952,11 @@ export class Game {
     const focus = phase === 'play' || phase === 'pick' ? (phase === 'play' ? this.pos : new THREE.Vector3(5, 0, -71)) : this.camera.position
     const at = placeAt(this.pos.x, this.pos.z), room = phase === 'play' && this.indoors(at.id)
     this.day.update(dt, this.now(), focus, room, phase === 'play' ? this.hourOverride : this.hourOverride ?? (phase === 'pick' ? 9.2 : 16.9))
-    this.flora.update(focus, this.ui.scale < 0.7 ? 18 : 26)
+    this.camera.updateMatrixWorld()
+    this.frustum.setFromProjectionMatrix(this.whole.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse))
+    this.flora.update(focus, QUALITY[this.tier].reach, this.frustum)
     for (const i of this.campus.interiors) { const see = inside(i.rect, this.camera.position.x, this.camera.position.z, 34); for (const m of i.mesh) m.visible = see }
-    this.renderer.shadowMap.needsUpdate = this.ui.scale >= 0.7 ? this.frame % 2 === 0 : this.frame % 3 === 0
+    this.renderer.shadowMap.needsUpdate = this.frame % QUALITY[this.tier].shade === 0
     if (phase === 'play') {
       this.sound.frame(dt, room, this.day.night)
       if (now > this.newsAt) void this.readNews()
@@ -887,7 +965,23 @@ export class Game {
       for (const [w, due] of this.paintDue) if (now > due) { this.paintDue.delete(w); const since = Math.max(0, ...this.walls.drawings.filter((d) => d.wall === w).map((d) => d.painted)); void this.opt.backend.graffiti(w as never, since).then((d) => this.walls.show(w, d, true)).catch(() => {}) }
     }
     if (now > this.uiDue) { this.uiDue = now + 90; this.hud(at.id, at.name, now) }
-    if (draw) this.renderer.render(this.scene, this.camera)
+    if (!draw) return
+    if (this.resized) this.size()
+    this.crowd()
+    this.renderer.render(this.scene, this.camera)
+  }
+  private frustum = new THREE.Frustum()
+  private whole = new THREE.Matrix4()
+  private ball = new THREE.Sphere(new THREE.Vector3(), 1.3)
+  /** Leaves out people the camera can't see. Those close by stay, because their shadows may still show. */
+  private crowd() {
+    const eye = this.camera.position, sort = (p: Person) => {
+      const at = p.root.position, far = at.distanceToSquared(eye)
+      this.ball.center.set(at.x, at.y + 0.9, at.z)
+      p.show(far < 144 || this.frustum.intersectsSphere(this.ball), far < QUALITY[this.tier].people ** 2)
+    }
+    for (const n of this.npcs) if (n.p.root.visible) sort(n.p)
+    for (const o of this.peers.values()) if (o.person) sort(o.person)
   }
   private indoors(id: PlaceId) {
     if (this.floor) return true
@@ -1156,13 +1250,15 @@ export class Game {
     const f = new THREE.Vector3(Math.sin(y) * Math.cos(pitchA), Math.sin(pitchA), Math.cos(y) * Math.cos(pitchA)), r = new THREE.Vector3(-Math.cos(y), 0, Math.sin(y))
     const pivot = new THREE.Vector3(this.pos.x, this.pos.y + up, this.pos.z)
     side = Math.min(side, Math.max(0, this.hit.ray(pivot, r, side + 0.2) - 0.2)); pivot.addScaledVector(r, side)
-    const back = f.clone().negate(), clear = Math.max(0.5, this.hit.ray(pivot, back, dist + 0.25) - 0.25)
-    // Pillars and posts beside the line of sight draw the camera in gently, walls behind it at once
+    const back = f.clone().negate(), clear = Math.max(0.5, this.hit.ray(pivot, back, dist + 0.25, true) - 0.25)
+    // Walls behind the camera draw it in at once. Pillars, posts and trunks do so gently, and only once they have been in the way for a moment
     const near = Math.min(...[-0.42, 0.42].map((s) => Math.max(0.9, this.hit.ray(pivot, back.clone().multiplyScalar(dist).addScaledVector(r, s).normalize(), dist) - 0.2)))
     // The same for anything between the camera and the player, who stands to one side of the view
     const body = new THREE.Vector3(this.pos.x, this.pos.y + up - 0.25, this.pos.z), sight = pivot.clone().addScaledVector(back, dist).sub(body), far = sight.length(), seen = this.hit.ray(body, sight.normalize(), far)
     const open = seen < far ? Math.max(0.9, seen - 0.2) : dist
-    this.cam = Math.min(clear, this.cam + (Math.min(dist, clear, near, open) - this.cam) * Math.min(1, dt * 5))
+    const slim = Math.min(near, open, this.hit.ray(pivot, back, dist + 0.25) - 0.25)
+    this.behind = slim < Math.min(dist, clear) - 0.05 ? this.behind + dt : 0
+    this.cam = Math.min(clear, this.cam + (Math.min(dist, clear, this.behind > 0.3 ? Math.max(0.9, slim) : dist) - this.cam) * Math.min(1, dt * 5))
     c.position.copy(pivot).addScaledVector(back, this.cam)
     // A sprint widens the view slightly, and each stride nudges it
     const fast = clamp((Math.hypot(this.vel.x, this.vel.z) - 3.4) / 2.6, 0, 1); this.wide += (fast - this.wide) * Math.min(1, dt * 4)
@@ -1195,7 +1291,9 @@ export class Game {
       u.sport = this.board()
       u.near = this.look4()
     }
-    this.set(u)
+    // The menus are drawn again only when something they show has changed
+    const old = this.ui as Record<string, unknown>
+    if (Object.entries(u).some(([k, v]) => old[k] !== v && (typeof v !== 'object' || JSON.stringify(old[k]) !== JSON.stringify(v)))) this.set(u)
   }
   private board(): SportHud | null {
     if (this.beat) { const b = this.beat; return { title: b.title, score: `${b.count}`, note: this.note || 'Watch the marker', help: `${b.help}. Q to stop`, meter: { value: b.value, from: 0.62, to: 0.86, label: b.verb } } }
