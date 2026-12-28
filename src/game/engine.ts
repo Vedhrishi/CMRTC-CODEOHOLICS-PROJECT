@@ -32,7 +32,7 @@ export const moves: { id: Anim; name: string; ms: number }[] = [
   { id: 'wave', name: 'Wave', ms: 2700 }, { id: 'clap', name: 'Clap', ms: 5000 }, { id: 'cheer', name: 'Cheer', ms: 4800 },
   { id: 'dance', name: 'Dance', ms: 15500 }, { id: 'laugh', name: 'Laugh', ms: 5600 }, { id: 'stretch', name: 'Stretch', ms: 6300 },
 ]
-export type Panel = 'lift' | 'person' | 'club' | 'moves' | 'food' | 'jobs' | 'board' | 'help' | 'news' | 'people' | 'chat' | null
+export type Panel = 'menu' | 'lift' | 'person' | 'club' | 'moves' | 'food' | 'jobs' | 'board' | 'help' | 'news' | 'people' | 'chat' | null
 export type Notice = { title: string; by: string; when?: string }
 export type Ui = {
   phase: Phase; progress: number; me: Player | null; place: string; clock: string; night: boolean

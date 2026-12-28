@@ -21,7 +21,7 @@ await writeFile(
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>People of CMRTC campus game</title>
 <meta name="claude:search" content="A realistic 3D campus game. The player picks a character and walks the CMR Technical Campus, with a day that passes in 15 minutes. They do chores, play cricket, basketball and badminton, lift weights, study, buy food and paint on walls to earn points and levels. Single-player practice version of an open-world college game.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&display=swap">

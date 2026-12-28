@@ -100,6 +100,13 @@ function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Soc
   const me = ui.me
   if (!me) return null
   const s = ui.sport
+  const links = [
+    { panel: 'jobs' as const, key: 'J', name: 'Chores', count: 0 },
+    { panel: 'news' as const, key: 'N', name: 'Events', count: ui.unread },
+    { panel: 'board' as const, key: 'Tab', name: 'Leaderboard', count: 0 },
+    ...(ui.practice ? [] : [{ panel: 'chat' as const, key: 'T', name: 'Chat', count: 0 }]),
+    { panel: 'help' as const, key: 'H', name: 'Help', count: 0 },
+  ]
   return (
     <>
       {!ui.paint && (
@@ -121,11 +128,7 @@ function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Soc
           </p>}
           {ui.live && !s && <p className={css.live}>On now at {ui.live.place}: <b>{ui.live.title}</b></p>}
           <nav className={css.menu}>
-            <button onClick={() => game.open('jobs')}><kbd>J</kbd> Chores</button>
-            <button onClick={() => game.open('news')}><kbd>N</kbd> Events{ui.unread > 0 && <span className={css.badge}>{ui.unread}</span>}</button>
-            <button onClick={() => game.open('board')}><kbd>Tab</kbd> Leaderboard</button>
-            {!ui.practice && <button onClick={() => game.open('chat')}><kbd>T</kbd> Chat</button>}
-            <button onClick={() => game.open('help')}><kbd>H</kbd> Help</button>
+            {touch ? <button onClick={() => game.open('menu')}>Menu{ui.unread > 0 && <span className={css.badge}>{ui.unread}</span>}</button> : links.map((l) => <button key={l.panel} onClick={() => game.open(l.panel)}><kbd>{l.key}</kbd> {l.name}{l.count > 0 && <span className={css.badge}>{l.count}</span>}</button>)}
           </nav>
           {ui.job && <p className={css.job}>{ui.job.name} <b>{ui.job.done} of {ui.job.total}</b></p>}
         </>
@@ -158,6 +161,11 @@ function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Soc
       <Leaderboard open={ui.panel === 'board'} onClose={close} load={load} />
       <Hub open={ui.panel === 'news' || ui.panel === 'people'} onClose={close} tab={ui.panel === 'people' ? 'people' : 'events'} player={ui.panel === 'people' ? game.met : undefined} api={social} />
       {ui.panel === 'club' && game.club && social && <ClubStall club={game.club} client={social} onClose={close} />}
+      {ui.panel === 'menu' && (
+        <Panel title="Menu" close={close}>
+          <div className={css.moves}>{links.map((l) => <button key={l.panel} onClick={() => game.open(l.panel)}>{l.name}{l.count > 0 && <span className={css.badge}>{l.count}</span>}</button>)}</div>
+        </Panel>
+      )}
       {ui.panel === 'lift' && (
         <Panel title="Choose a floor" close={close}>
           <div className={css.floors}>{[4, 3, 2, 1, 0].map((f) => <button key={f} disabled={f === game.level()} onClick={() => game.goTo(f)}><b>{f || 'G'}</b> {f ? `Floor ${f}` : 'Ground floor'}{f === game.level() ? ', you are here' : ''}</button>)}</div>
@@ -346,7 +354,7 @@ function Touch({ game, ui }: { game: Game; ui: Ui }) {
   const key = (code: string) => ({ onPointerDown: (e: React.PointerEvent) => { e.currentTarget.setPointerCapture(e.pointerId); game.hold(code, true) }, onPointerUp: () => game.hold(code, false), onPointerCancel: () => game.hold(code, false) })
   return (
     <div className={css.touch}>
-      <div ref={pad} role="application" aria-label="Move" className={css.pad} onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); go(e) }} onPointerMove={(e) => e.buttons && go(e)} onPointerUp={end} onPointerCancel={end}><i style={{ transform: `translate(${at[0] * 38}px, ${at[1] * 38}px)` }} /></div>
+      <div ref={pad} role="application" aria-label="Move" className={css.pad} onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); go(e) }} onPointerMove={(e) => e.buttons && go(e)} onPointerUp={end} onPointerCancel={end}><i style={{ transform: `translate(${at[0] * 75}%, ${at[1] * 75}%)` }} /></div>
       <div className={css.taps}>
         {(ui.sport || ui.prompt?.key === 'Q') && <button {...key('KeyQ')}>Stop</button>}
         {(ui.sport?.title === 'Batting' || ui.sport?.title === 'Bowling') && <button {...key('KeyR')}>{ui.sport.title === 'Batting' ? 'Bowl' : 'Bat'}</button>}
