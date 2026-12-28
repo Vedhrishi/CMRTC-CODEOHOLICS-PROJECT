@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { canteen, chores, edge, foods, ground, gym, inside, levelFor, library, GROUND_Y, heightAt, liftAt, noticeBoards, paintWalls, places, placeAt, wings, xpFor } from '../src/game/plan.ts'
+import { canteen, chores, edge, foods, ground, gym, inside, levelFor, library, GROUND_Y, heightAt, liftAt, noticeBoards, paintWalls, places, placeAt, roundOf, wings, xpFor } from '../src/game/plan.ts'
 import { clubs } from '../src/game/clubs.ts'
 import { practice } from '../src/game/practice.ts'
 import { hourAt, sunAt } from '../src/game/sky.ts'
@@ -18,12 +18,25 @@ test('blocks A, B and C follow one another from the gate', () => {
 })
 test('the library and gym need levels and the rest of the campus does not', () => {
   const level = Object.fromEntries(places.map((p) => [p.id, p.level]))
-  assert.equal(level.library, 3)
-  assert.equal(level.gym, 2)
+  assert.equal(level.library, 2)
+  assert.equal(level.gym, 3)
   assert.ok(places.filter((p) => !['library', 'gym'].includes(p.id)).every((p) => p.level <= 1))
   assert.equal(placeAt(-51, -170).id, 'library')
   assert.equal(levelFor(xpFor(3)), 3)
   assert.equal(levelFor(xpFor(3) - 1), 2)
+})
+test('each chore round picks different spots, in one block where the work is in rooms', () => {
+  for (const c of chores) {
+    const seen = new Set()
+    for (let i = 0; i < 40; i++) {
+      const r = roundOf(c)
+      assert.equal(r.length, c.pick, c.id)
+      assert.equal(new Set(r.map(String)).size, c.pick)
+      if (c.near) assert.equal(new Set(r.map(([x, z]) => placeAt(x, z).id)).size, 1)
+      seen.add(r.map(String).join())
+    }
+    assert.ok(seen.size > 1)
+  }
 })
 test('a campus day is 15 real minutes with the sun up at noon and down at midnight', () => {
   assert.ok(Math.abs(hourAt(0) - hourAt(900000)) < 1e-9)
