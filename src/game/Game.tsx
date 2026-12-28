@@ -54,6 +54,7 @@ function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Soc
   const [busy, wait] = useState(false)
   const [error, fail] = useState('')
   const close = useCallback(() => game.open(null), [game])
+  const person = useCallback((id: string) => game.showPeople(id), [game])
   const load = useCallback((): Promise<Rank[]> => opt.backend.leaderboard(), [opt.backend])
   const enter = useCallback(async () => {
     wait(true)
@@ -117,11 +118,14 @@ function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Soc
   const s = ui.sport
   const links = [
     { panel: 'jobs' as const, key: 'J', name: 'Chores', count: 0 },
-    { panel: 'news' as const, key: 'N', name: 'Events', count: ui.unread },
+    { panel: 'news' as const, key: 'N', name: 'Notice board', count: ui.unread },
+    { panel: 'people' as const, key: 'P', name: 'People', count: ui.asks },
     { panel: 'board' as const, key: 'Tab', name: 'Leaderboard', count: 0 },
     ...(ui.practice ? [] : [{ panel: 'chat' as const, key: 'T', name: 'Chat', count: 0 }]),
     { panel: 'help' as const, key: 'H', name: 'Help', count: 0 },
   ]
+  // Opens beside the game, so the admin keeps playing
+  const admin = me.admin && !ui.practice && <a href="/play/admin" target="_blank" rel="noreferrer">Admin</a>
   return (
     <>
       {!ui.paint && (
@@ -139,11 +143,12 @@ function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Soc
             <span className={css.where}><b>{ui.place}</b> {ui.clock}</span>
           </section>
           {!s && <p className={css.corner}>
-            {ui.practice ? 'Practice, saved only in this browser' : `${ui.players} on campus`} · {ui.fps} fps
+            {ui.practice ? 'Practice, saved only in this browser' : <button onClick={() => game.showPeople()}>{ui.players} on campus</button>} · {ui.fps} fps
           </p>}
           {ui.live && !s && <p className={css.live}>On now at {ui.live.place}: <b>{ui.live.title}</b></p>}
           <nav className={css.menu}>
-            {touch ? <button onClick={() => game.open('menu')}>Menu{ui.unread > 0 && <span className={css.badge}>{ui.unread}</span>}</button> : links.map((l) => <button key={l.panel} onClick={() => game.open(l.panel)}><kbd>{l.key}</kbd> {l.name}{l.count > 0 && <span className={css.badge}>{l.count}</span>}</button>)}
+            {touch ? <button onClick={() => game.open('menu')}>Menu{ui.unread + ui.asks > 0 && <span className={css.badge}>{ui.unread + ui.asks}</span>}</button> : links.map((l) => <button key={l.panel} onClick={() => (l.panel === 'people' ? game.showPeople() : game.open(l.panel))}><kbd>{l.key}</kbd> {l.name}{l.count > 0 && <span className={css.badge}>{l.count}</span>}</button>)}
+            {!touch && admin}
           </nav>
           {ui.job && <p className={css.job}>{ui.job.name} <b>{ui.job.done} of {ui.job.total}</b></p>}
         </>
@@ -173,12 +178,12 @@ function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Soc
       {(ui.chat.length > 0 || ui.panel === 'chat') && !ui.practice && <Chat game={game} ui={ui} />}
       {ui.paint && <Paint game={game} ui={ui} />}
       {touch && !ui.panel && !ui.paint && <Touch game={game} ui={ui} />}
-      <Leaderboard open={ui.panel === 'board'} onClose={close} load={load} />
+      <Leaderboard open={ui.panel === 'board'} onClose={close} load={load} onPerson={ui.practice ? undefined : person} />
       <Hub open={ui.panel === 'news' || ui.panel === 'people'} onClose={close} tab={ui.panel === 'people' ? 'people' : 'events'} player={ui.panel === 'people' ? game.met : undefined} api={social} />
       {ui.panel === 'club' && game.club && social && <ClubStall club={game.club} client={social} onClose={close} />}
       {ui.panel === 'menu' && (
         <Panel title="Menu" close={close}>
-          <div className={css.moves}>{links.map((l) => <button key={l.panel} onClick={() => game.open(l.panel)}>{l.name}{l.count > 0 && <span className={css.badge}>{l.count}</span>}</button>)}</div>
+          <div className={css.moves}>{links.map((l) => <button key={l.panel} onClick={() => (l.panel === 'people' ? game.showPeople() : game.open(l.panel))}>{l.name}{l.count > 0 && <span className={css.badge}>{l.count}</span>}</button>)}{admin}</div>
         </Panel>
       )}
       {ui.panel === 'lift' && (
@@ -196,7 +201,7 @@ function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Soc
           <div className={css.moves}>
             {greets.map((g) => <button key={g.id} onClick={() => game.greet(g.id)}>{g.name}</button>)}
             {(['wave', 'talk', 'laugh', 'clap'] as const).map((id) => <button key={id} onClick={() => game.greet(id)}>{id[0].toUpperCase() + id.slice(1)}</button>)}
-            {!game.beside.npc && <button onClick={() => { game.met = game.beside!.id; game.open('people') }}>See profile</button>}
+            {!game.beside.npc && <button onClick={() => game.showPeople(game.beside!.id)}>See profile</button>}
           </div>
         </Panel>
       )}
@@ -220,7 +225,7 @@ function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Soc
       {ui.panel === 'help' && (
         <Panel title="How to play" close={close}>
           <ul className={css.keys}>
-            {(touch ? [['Left circle', 'Move, push further to run'], ['Drag', 'Look around'], ['Use', 'Start what is beside you'], ['Greet', 'Greet someone beside you'], ['Emote', 'Wave, clap, dance'], ['Stop', 'End a sport or stand up']] : [['W A S D', 'Move'], ['Shift', 'Sprint'], ['C', 'Walk slowly'], ['Space', 'Jump'], ['Mouse', 'Look, click to play a shot'], ['E', 'Use or start'], ['Q', 'Stop or stand up'], ['F', 'Greet someone beside you'], ['B', 'Emotes, or press 1 to 6'], ['J', 'Chores'], ['Tab', 'Leaderboard'], ['N', 'Events and notices'], ['M', 'Sound'], ...(ui.practice ? [] : [['T', 'Chat']]), ['H', 'This help']]).map(([k, t]) => <li key={k}><kbd>{k}</kbd> {t}</li>)}
+            {(touch ? [['Left circle', 'Move, push further to run'], ['Drag', 'Look around'], ['Use', 'Start what is beside you'], ['Greet', 'Greet someone beside you'], ['Emote', 'Wave, clap, dance'], ['Stop', 'End a sport or stand up']] : [['W A S D', 'Move'], ['Shift', 'Sprint'], ['C', 'Walk slowly'], ['Space', 'Jump'], ['Mouse', 'Look, click to play a shot'], ['E', 'Use or start'], ['Q', 'Stop or stand up'], ['F', 'Greet someone beside you'], ['B', 'Emotes, or press 1 to 6'], ['J', 'Chores'], ['Tab', 'Leaderboard'], ['N', 'Notice board'], ['P', 'People'], ['M', 'Sound'], ...(ui.practice ? [] : [['T', 'Chat']]), ['H', 'This help']]).map(([k, t]) => <li key={k}><kbd>{k}</kbd> {t}</li>)}
           </ul>
           <p>Time on campus earns points. Cricket, football, basketball and badminton pay 5 tokens a minute, which buy food in the canteen. Food restores energy.</p>
           <p>The library opens at level 2 and the gym at level 3. Blocks A, B and C have club stalls in their courtyards, and stairs and a lift to the upper floors. A campus day lasts 15 minutes.</p>

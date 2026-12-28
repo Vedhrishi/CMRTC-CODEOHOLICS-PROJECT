@@ -16,7 +16,7 @@ export default function Privacy() {
           <li>Your email address and, if you sign in with Google or connect LinkedIn, the name and picture address on that account.</li>
           <li>When you sign in, and the network address and browser you use, as part of keeping sign-in secure.</li>
           <li>Your name in the game and any earlier ones, your character, level, points, tokens, energy and activity.</li>
-          <li>What you add yourself: your profile, wall graffiti, posts, event sign-ups, follows, blocks and reports.</li>
+          <li>What you add yourself: your profile and any LinkedIn, Instagram, GitHub, X or website you add to it, wall graffiti, posts, event sign-ups, follows, blocks and reports.</li>
         </ul>
         <p style={{ margin: '0 0 14px' }}>
           Where you walk and what you say in the live campus is passed to the players who are online. We do not save it.
@@ -24,6 +24,7 @@ export default function Privacy() {
         <h2>Who can see it</h2>
         <ul style={{ margin: '0 0 14px', paddingLeft: 20, listStyle: 'disc' }}>
           <li>Other players see your name, character, profile, progress, when you last visited, and what you add in public.</li>
+          <li>Your socials and website are part of your profile. You can choose to show them to friends only.</li>
           <li>The people running an event you sign up for see your name on its list.</li>
           <li>Only the game’s admins see your email address and your Google or LinkedIn name.</li>
         </ul>
