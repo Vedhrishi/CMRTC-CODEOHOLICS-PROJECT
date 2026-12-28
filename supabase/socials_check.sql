@@ -37,6 +37,11 @@ begin
  perform pg_temp.want(public.game_person(pg_temp.id(1))->>'linkedin'='a-checker-12','LinkedIn is saved as a username too');
 
  -- Friends only
+ perform pg_temp.act(3);
+ perform public.game_profile('','','','','{"private":true}');
+ perform pg_temp.want((public.game_people()->'me'->'private')='true','the choice is remembered before any links are added');
+ perform pg_temp.act(2);
+ perform pg_temp.want((public.game_person(pg_temp.id(3))->'private')='false','and others are not told about links that are not there');
  perform pg_temp.act(1);
  perform public.game_profile('Hi','ece','2nd year','https://site.example','{"instagram":"a.checker_1","private":true}');
  perform pg_temp.want(public.game_people()->'me'->>'instagram'='a.checker_1','the player still sees their own');

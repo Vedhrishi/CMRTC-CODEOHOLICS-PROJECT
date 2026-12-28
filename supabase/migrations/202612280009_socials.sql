@@ -17,8 +17,8 @@ create or replace function game.person(who uuid,other uuid) returns jsonb langua
  'department',d.name,'year',coalesce(f.year,''),'linkedin',case when s.open then coalesce(f.linkedin,'') else '' end,
  'link',case when s.open then coalesce(f.link,'') else '' end,
  'instagram',case when s.open then coalesce(f.instagram,'') else '' end,'github',case when s.open then coalesce(f.github,'') else '' end,'x',case when s.open then coalesce(f.x,'') else '' end,
- -- To a stranger this only says that friends see more.
- 'private',coalesce(f.private and (f.link,f.linkedin,f.instagram,f.github,f.x)<>('','','','',''),false),
+ -- The player sees their own choice. To anyone else this only says that friends see more.
+ 'private',coalesce(f.private and (who=p.id or (f.link,f.linkedin,f.instagram,f.github,f.x)<>('','','','','')),false),
  'online',coalesce(p.seen>clock_timestamp()-interval '45 seconds',false),
  'posts',coalesce((select jsonb_agg(g.name order by g.name) from game.groups g where g.id in(select game.posts_for(p.id))),'[]'),
  'friend',case when game.friends(who,p.id) then 'friends' when exists(select 1 from game.follows w where w.player=who and w.other=p.id) then 'asked'
