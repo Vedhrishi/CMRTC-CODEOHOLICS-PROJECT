@@ -11,6 +11,7 @@ await build({
   bundle: true,
   minify: true,
   jsx: 'automatic',
+  loader: { '.woff2': 'dataurl' },
   define: { 'process.env.NODE_ENV': '"production"', ...Object.fromEntries(empty) },
   logLevel: 'info',
 })

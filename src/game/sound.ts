@@ -40,6 +40,9 @@ export class Sound {
   good() { this.tone(660, 660, 0.12, 0.12); this.tone(880, 880, 0.2, 0.12, 0.1) }
   clank() { this.tone(1250, 1180, 0.22, 0.08, 0, 'triangle'); this.burst(2600, 0.06, 0.12, 4) }
   ding() { this.tone(880, 880, 0.35, 0.12); this.tone(660, 660, 0.5, 0.1, 0.28) }
+  /** The pause menu: moving to another line, and changing page. */
+  tick() { this.tone(520, 700, 0.05, 0.07, 0, 'triangle') }
+  swoosh() { this.burst(700, 0.22, 0.14, 0.6); this.tone(300, 150, 0.16, 0.09) }
   spray() { this.burst(5200, 0.09, 0.09, 0.7) }
   step(speed: number, soft: boolean) { this.burst(soft ? 380 : 900 + Math.random() * 300, soft ? 0.1 : 0.06, Math.min(0.3, 0.07 + speed * 0.028), 0.8) }
   frame(dt: number, indoors: boolean, night: number) {

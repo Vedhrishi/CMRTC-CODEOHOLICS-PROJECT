@@ -1,4 +1,5 @@
 import { cloud } from '../client'
+import type { Saved } from './explore'
 
 export type Activity =
   | 'cricket' | 'football' | 'basketball' | 'badminton' | 'weights' | 'treadmill' | 'spot' | 'study' | 'class'
@@ -110,3 +111,9 @@ export const marks = () => call<Mark[]>('marks')
 export const leaveMark = (m: { text: string; color: string }) => call<Mark>('leave_mark', m)
 /** Admins only. keep false takes a mark down, true puts it back. */
 export const adminMark = (slot: number, keep: boolean) => call<null>('admin_mark', { slot, keep })
+/** The opened part of the map, the last spot, and the secrets found. src/game/explore.ts uses these. */
+export const explored = () => call<Saved>('explored')
+/** Adds squares and returns all that are open. Nothing can close one. */
+export const explore = (cells: string) => call<string>('explore', { cells })
+/** Records a secret the player is standing at, for good. Returns all they have found. */
+export const find = (id: string) => call<string[]>('find', { secret: id })

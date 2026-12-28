@@ -5,6 +5,7 @@ Game: the CodeOHolics Community.
 - People and movements: Microsoft Rocketbox Avatar Library, copyright (c) Microsoft Corporation, MIT licence. https://github.com/microsoft/Microsoft-Rocketbox
 - Trees and bushes: grown with ez-tree by Daniel Greenheck, MIT licence. https://github.com/dgreenheck/ez-tree
 - Surface textures, plant pot, fan, bin, bench and street lamp: Poly Haven, CC0. https://polyhaven.com
+- Menu lettering: Black Ops One by The Black-Ops Project Authors and Mr Dafoe by Alejandro Paul, SIL Open Font License 1.1. The licence is in src/game/fonts/OFL.txt.
 - 3D engine: three.js, MIT licence. https://threejs.org
 
 MIT licence text, which applies to the Rocketbox, ez-tree and three.js parts:
