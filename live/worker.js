@@ -7,8 +7,8 @@ import { Voice } from './voice.js'
 const TICK = 100 // everyone's movement goes out together, ten times a second
 const FULL = 60
 const WAITING = 100 // connections that have not finished signing in
-const SPEED = 12 // metres a second; sprinting is 7.5
-const anims = new Set(['idle', 'walk', 'run', 'jump', 'wave', 'sit', 'lift', 'sweep', 'throw', 'clap', 'cheer', 'dance', 'laugh', 'stretch', 'talk', 'shake', 'five', 'bump', 'namaste'])
+const SPEED = 12 // metres a second; a fast cycle is 7.8
+const anims = new Set(['idle', 'walk', 'run', 'jump', 'wave', 'sit', 'lift', 'sweep', 'throw', 'clap', 'cheer', 'dance', 'laugh', 'stretch', 'talk', 'shake', 'five', 'bump', 'namaste', 'ride'])
 const greets = new Set(['shake', 'five', 'bump', 'dance'])
 const activities = new Set(['cricket', 'football', 'basketball', 'badminton', 'weights', 'treadmill', 'spot', 'study', 'class'])
 const walls = new Set(['wall-gate', 'wall-east', 'wall-court', 'wall-block-a'])
@@ -105,7 +105,7 @@ export class Campus extends DurableObject {
         p = { ws, id: who.id, name: who.name, character: who.character, admin: who.admin === true, token: m.token, checked: now, heard: now, shown: false, dirty: false, state: null, at: 0, arrives: 0, next: {} }
         this.voice.joined(p)
         this.players.set(p.id, p)
-        ws.send('{"k":"ready"}')
+        ws.send('{"k":"ready","ride":true}')
         const here = [...this.players.values()].filter((o) => o.shown)
         ws.send(JSON.stringify({ k: 'peers', t: now, join: here.map(card), s: here.map((o) => [o.id, ...o.state]) }))
         this.timer ??= setInterval(() => this.tick(), TICK)

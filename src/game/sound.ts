@@ -43,6 +43,8 @@ export class Sound {
   /** The pause menu: moving to another line, and changing page. */
   tick() { this.tone(520, 700, 0.05, 0.07, 0, 'triangle') }
   swoosh() { this.burst(700, 0.22, 0.14, 0.6); this.tone(300, 150, 0.16, 0.09) }
+  bell() { for (const w of [0, 0.13]) { this.tone(2350, 2340, 0.7, 0.07, w); this.tone(3920, 3900, 0.4, 0.035, w) } }
+  ratchet() { this.burst(4200, 0.018, 0.035, 5) }
   spray() { this.burst(5200, 0.09, 0.09, 0.7) }
   jet() { this.burst(3400 + Math.random() * 900, 0.13, 0.13, 0.6) }
   splat(near: boolean) { this.burst(1300 + Math.random() * 500, 0.12, near ? 0.4 : 0.14, 0.7) }

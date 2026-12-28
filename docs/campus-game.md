@@ -41,3 +41,7 @@ The CodeOHolics members room (`members.ts`) is behind the stage in Block B, thro
 - **Remembrance garden** at the south end: one permanent name plate per player (`garden`, `markWalls` in `plan.ts`; `garden.ts`).
 - **Look** (L): colours, glasses, cap, bag, pattern and ID card (`looks.ts`, `Wardrobe.tsx`). Three saved changes, enforced by the server once migration 0012 is loaded. `public/game/people/*-parts.png` tell the shader which part of each texture is which.
 - **Classroom doors** swing open and walk you in (`classDoors`).
+
+## Cycles
+
+A 50-place stand runs along the west boundary wall by the gate, with a workshop beside it. Its place is a guess. Anyone rides a college cycle from level 1. From level 2 players design their own and keep a numbered place; when all 50 are taken, a place unused for 30 days passes on. `cycling.ts` has the places, levels and riding, `cycles.ts` draws them and seats the rider, `riding.ts` ties them to the game. Cycles can't go indoors or on the seating steps. Saved designs need `202612280014_cycles.sql`; `supabase/cycles_check.sql` tests it. Other players see riders once the live room is updated, and see them running until then.

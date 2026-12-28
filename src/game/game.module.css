@@ -172,3 +172,20 @@
 .arrive { position: absolute; inset: 0; z-index: 30; pointer-events: none; display: grid; place-items: end center; padding-bottom: 16vh; background: radial-gradient(ellipse at center, transparent 45%, rgb(0 0 0 / 70%)); animation: arrive 2.7s ease both; }
 .arrive b { font-size: clamp(24px, 4vw, 44px); letter-spacing: 0.04em; text-shadow: 0 2px 12px #000; }
 @keyframes arrive { 0% { opacity: 0; } 18%, 80% { opacity: 1; } 100% { opacity: 0; } }
+
+.cycle { position: absolute; z-index: 40; top: 50%; right: 24px; transform: translateY(-50%); width: min(380px, 46vw); max-height: calc(100dvh - 32px); overflow: auto; touch-action: pan-y; box-sizing: border-box; display: grid; gap: 14px; padding: 20px 22px; border-radius: 10px; background: rgb(20 27 25 / 92%); }
+.cycle h2 { font-size: 28px; font-weight: 700; }
+.cycle > div { display: grid; gap: 6px; }
+.cycle .swatches { flex-wrap: wrap; }
+.root .cycle .choices { grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; }
+.root .choices button { padding: 6px 8px; min-height: 44px; }
+.root .choices button[aria-pressed='true'] { border-color: #e8b34a; background: rgb(232 179 74 / 22%); }
+.root .cycle > .main { position: sticky; bottom: 0; background: #e8b34a; }
+.choices small { display: block; font-size: 13px; }
+@media (orientation: portrait) {
+  .cycle { top: auto; bottom: 0; right: 0; left: 0; transform: none; width: 100%; max-height: 58dvh; border-radius: 10px 10px 0 0; padding: 14px 16px max(14px, env(safe-area-inset-bottom)); gap: 10px; }
+}
+@media (orientation: landscape) and (max-height: 480px) {
+  .cycle { gap: 8px; padding: 10px 14px; right: 8px; max-height: calc(100dvh - 16px); }
+  .cycle h2 { font-size: 20px; }
+}

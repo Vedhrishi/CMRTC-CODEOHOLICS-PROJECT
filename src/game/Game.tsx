@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import type { Food, Rank } from './client'
 import { Game, greets, moves, type Options, type Ui } from './engine'
 import ClubStall from './ClubStall'
+import CyclePanel from './CyclePanel'
 import Hub from './Hub'
 import Leaderboard from './Leaderboard'
 import { chores, foods, library, gym, canteen, people, wings } from './plan'
@@ -226,6 +227,7 @@ function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Soc
         </Panel>
       )}
       {ui.panel === 'seat' && <Seat game={game} name={me.name ?? ''} close={close} />}
+      {ui.panel === 'cycle' && <CyclePanel riding={game.riding} level={me.level} onClose={close} />}
       {ui.panel === 'food' && <Menu game={game} ui={ui} close={close} />}
       {ui.panel === 'jobs' && (
         <Panel title="Chores" close={close}>
@@ -246,9 +248,10 @@ function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Soc
       {ui.panel === 'help' && (
         <Panel title="How to play" close={close}>
           <ul className={css.keys}>
-            {(touch ? [['Left circle', 'Move, push further to run'], ['Drag', 'Look around'], ['Use', 'Start what is beside you'], ['Greet', 'Greet someone beside you'], ['Emote', 'Wave, clap, dance'], ['Stop', 'End a sport or stand up']] : [['W A S D', 'Move'], ['Shift', 'Sprint'], ['C', 'Walk slowly'], ['Space', 'Jump'], ['Mouse', 'Look, click to play a shot'], ['E', 'Use or start'], ['Q', 'Stop or stand up'], ['F', 'Greet someone beside you'], ['B', 'Emotes, or press 1 to 6'], ['J', 'Chores'], ['Esc', 'Menu, map, save and leave'], ['Tab', 'Leaderboard'], ['N', 'Notice board'], ['P', 'People'], ['M', 'Sound'], ...(ui.practice ? [] : [['T', 'Chat'], ['V', 'Mic on or off'], ['K', 'Voice, teams and muting']]), ['H', 'This help']]).map(([k, t]) => <li key={k}><kbd>{k}</kbd> {t}</li>)}
+            {(touch ? [['Left circle', 'Move, push further to run'], ['Drag', 'Look around'], ['Use', 'Start what is beside you'], ['Greet', 'Greet someone beside you'], ['Emote', 'Wave, clap, dance'], ['Stop', 'End a sport, stand up or get off a cycle']] : [['W A S D', 'Move'], ['Shift', 'Sprint'], ['C', 'Walk slowly'], ['Space', 'Jump'], ['Mouse', 'Look, click to play a shot'], ['E', 'Use or start'], ['Q', 'Stop, stand up or get off'], ['Space', 'Ring the bell on a cycle'], ['F', 'Greet someone beside you'], ['B', 'Emotes, or press 1 to 6'], ['J', 'Chores'], ['Esc', 'Menu, map, save and leave'], ['Tab', 'Leaderboard'], ['N', 'Notice board'], ['P', 'People'], ['M', 'Sound'], ...(ui.practice ? [] : [['T', 'Chat'], ['V', 'Mic on or off'], ['K', 'Voice, teams and muting']]), ['H', 'This help']]).map(([k, t]) => <li key={k + t}><kbd>{k}</kbd> {t}</li>)}
           </ul>
           <p>Time on campus earns points. Cricket, football, basketball and badminton pay 5 tokens a minute, which buy food in the canteen. Food restores energy.</p>
+          <p>Anyone can ride a cycle from the stand by the gate. From level 2 you can design your own in the workshop beside it, and a place in the stand is kept for you.</p>
           <p>Press L to change your look, three times in all. The wall of remembrance at the south end takes one name plate from you, for good. The library opens at level 2. The gym and the auditorium above the library open at level 3. Blocks A, B and C have club stalls in their courtyards, and stairs and a lift to the upper floors. The CodeOHolics members room is behind the stage in Block B. A campus day lasts 15 minutes.</p>
           {me.admin && <p><a href="/play/admin">Open the admin page</a></p>}
           <span className={css.ends}><button className={css.main} onClick={close}>Start walking</button>{opt.signOut && <button onClick={() => void opt.signOut!().then(() => location.reload())}>Sign out</button>}</span>
@@ -409,13 +412,13 @@ function Touch({ game, ui }: { game: Game; ui: Ui }) {
     <div className={css.touch}>
       <div ref={pad} role="application" aria-label="Move" className={css.pad} onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); go(e) }} onPointerMove={(e) => e.buttons && go(e)} onPointerUp={end} onPointerCancel={end}><i style={{ transform: `translate(${at[0] * 75}%, ${at[1] * 75}%)` }} /></div>
       <div className={css.taps}>
-        {(ui.sport || ui.prompt?.key === 'Q') && <button {...key('KeyQ')}>Stop</button>}
+        {(ui.sport || ui.prompt?.key === 'Q') && <button {...key('KeyQ')}>{ui.riding ? 'Get off' : 'Stop'}</button>}
         {(ui.sport?.title === 'Batting' || ui.sport?.title === 'Bowling') && <button {...key('KeyR')}>{ui.sport.title === 'Batting' ? 'Bowl' : 'Bat'}</button>}
         {ui.sport && <button {...key('Mouse')}>Play</button>}
         {ui.prompt?.key === 'E' && <button {...key('KeyE')}>Use</button>}
         {ui.near && <button {...key('KeyF')}>Greet</button>}
-        {!ui.sport && <button {...key('KeyB')}>Emote</button>}
-        {!ui.sport && <button {...key('Space')}>Jump</button>}
+        {!ui.sport && !ui.riding && <button {...key('KeyB')}>Emote</button>}
+        {!ui.sport && <button {...key('Space')}>{ui.riding ? 'Bell' : 'Jump'}</button>}
       </div>
     </div>
   )

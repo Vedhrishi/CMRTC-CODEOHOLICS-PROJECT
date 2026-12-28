@@ -1,5 +1,6 @@
 import type { Activity, Art, Character, Chore, Drawing, Food, Mark, Me, Rank, Seats, Wall } from './client'
 import type { Saved } from './explore'
+import { extras, OWN_LEVEL, styles, tidy, type Cycle, type CycleDesign } from './cycling'
 import { chores, foods, levelFor, placeAt } from './plan'
 
 /** The calls the game makes for saved data. client.ts and the practice version both fit it. */
@@ -23,12 +24,14 @@ export type Backend = {
   find(id: string): Promise<string[]>
   seats(): Promise<Seats>
   takeSeat(seat: number): Promise<Seats>
+  cycles(): Promise<Cycle[]>
+  saveCycle(design: CycleDesign): Promise<Cycle[]>
 }
 
 const KEY = 'cmrtc-campus-practice'
 const WEEK = 7 * 864e5
 export type Player = Me
-type Save = Player & { beatAt: number; day: string; art: Drawing[]; mark?: Mark; map?: Saved; seat?: number }
+type Save = Player & { beatAt: number; day: string; art: Drawing[]; mark?: Mark; map?: Saved; seat?: number; cycle?: CycleDesign }
 
 /** Browser-only version for trying the game without accounts. Nothing here is protected or shared. */
 export function practice(): Backend {
@@ -58,6 +61,7 @@ export function practice(): Backend {
   }
   // Everyone is a member here, to try the room
   const taken = (): Seats => ({ member: true, seats: s.seat === undefined ? [] : [{ seat: s.seat, name: s.name ?? 'You', mine: true }] })
+  const parked = (): Cycle[] => (s.cycle ? [{ id: s.id, name: s.name ?? 'You', slot: 0, design: s.cycle, mine: true }] : [])
   return {
     me: async () => out(),
     join: async (name, character) => { s.name = name.slice(0, 24); s.character = character; return out() },
@@ -127,6 +131,13 @@ export function practice(): Backend {
       s.seat = seat
       out()
       return taken()
+    },
+    cycles: async () => parked(),
+    saveCycle: async (design) => {
+      const d = tidy(design), level = levelFor(s.xp), need = Math.max(OWN_LEVEL, styles.find((q) => q.id === d.style)!.level, ...d.extras.map((e) => extras.find((q) => q.id === e)!.level))
+      if (level < need) throw Error(`That opens at level ${need}`)
+      s.cycle = d; out()
+      return parked()
     },
   }
 }

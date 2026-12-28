@@ -4,12 +4,12 @@ import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { female } from './plan'
 import { dyed, extras, tidyLook, type Look } from './looks'
 
-export type Anim = 'idle' | 'walk' | 'run' | 'jump' | 'wave' | 'sit' | 'lift' | 'sweep' | 'throw' | 'cheer' | 'talk' | 'drink' | 'phone' | 'work' | 'bat' | 'swing' | 'kick' | 'clap' | 'laugh' | 'dance' | 'present' | 'stretch' | 'pick' | 'namaste' | 'shake' | 'five' | 'bump'
-const CLIP: Partial<Record<Anim, string>> = { jump: 'idle', namaste: 'idle', dance: 'idle', laugh: 'idle', lift: 'idle', sweep: 'work', throw: 'idle', bat: 'idle', swing: 'idle', kick: 'idle', shake: 'idle', five: 'idle', bump: 'idle' }
+export type Anim = 'idle' | 'walk' | 'run' | 'jump' | 'wave' | 'sit' | 'lift' | 'sweep' | 'throw' | 'cheer' | 'talk' | 'drink' | 'phone' | 'work' | 'bat' | 'swing' | 'kick' | 'clap' | 'laugh' | 'dance' | 'present' | 'stretch' | 'pick' | 'namaste' | 'shake' | 'five' | 'bump' | 'ride'
+const CLIP: Partial<Record<Anim, string>> = { jump: 'idle', namaste: 'idle', dance: 'idle', laugh: 'idle', lift: 'idle', sweep: 'work', throw: 'idle', bat: 'idle', swing: 'idle', kick: 'idle', shake: 'idle', five: 'idle', bump: 'idle', ride: 'sit' }
 /** Poses that keep the feet planted whatever the ground speed. */
 /** Everyone uses the women's recording of these, because the men's hardly moves. */
 const BIG = new Set(['wave', 'cheer'])
-const PLANTED = new Set<Anim>(['sit', 'lift', 'bat', 'swing'])
+const PLANTED = new Set<Anim>(['sit', 'lift', 'bat', 'swing', 'ride'])
 // Walking to sprinting, slowest first. PACE is the metres a second each recording covers, so feet do not slide.
 const GAITS = ['walk', 'brisk', 'jog', 'run', 'sprint']
 const PACE: Record<string, number> = { walk: 1.02, brisk: 1.49, jog: 2.41, run: 2.87, sprint: 5.86, f_walk: 1.21, f_brisk: 1.52, f_jog: 2.27, f_run: 2.76, f_sprint: 5.38 }
@@ -87,6 +87,8 @@ export class Person {
   private held2: { L?: Grip; R?: Grip } = {}
   /** Leaning forward from the ankles, in radians. */
   lean = 0
+  /** On a cycle: where the hips and ankles belong, how far the back bends, how strongly all of it applies, and the cycle's own slope and lean. */
+  rider?: { hip: THREE.Vector3; L: THREE.Vector3; R: THREE.Vector3; fold: number; w: number; pitch: number; roll: number }
   /** Goes up by one each time a foot lands. */
   steps = 0
   private tilt = new THREE.Group()
@@ -218,7 +220,7 @@ export class Person {
     }
     this.yaw = yaw
     this.tilt.rotation.set(THREE.MathUtils.clamp(this.push * 0.014 + this.pace * 0.008, -0.1, 0.16) + this.lean, 0, THREE.MathUtils.clamp(-this.spin * this.pace * 0.012, -0.2, 0.2))
-    this.tilt.position.y = 0
+    this.tilt.position.set(0, 0, 0)
     if (this.flying && !air) this.landing = 0
     this.flying = air
     if (this.landing < 1) this.landing = Math.min(1, this.landing + dt / 0.42)
@@ -228,7 +230,8 @@ export class Person {
     this.facing += (this.gaze - this.facing) * ease(6)
     if (Math.abs(this.facing) > 0.02) { this.twist('Neck', this.facing * 0.4); this.twist('Head', this.facing * 0.5) }
     this.act(air)
-    if ((this.ground || this.dip > 0.002) && this.anim !== 'sit' && !air) this.stand(dt)
+    if (this.rider) this.saddle(this.rider)
+    else if ((this.ground || this.dip > 0.002) && this.anim !== 'sit' && !air) this.stand(dt)
     for (const s of ['L', 'R'] as const) {
       const to = this.hands[s]
       this.reach[s] += ((to ? 1 : 0) - this.reach[s]) * ease(10)
@@ -324,6 +327,21 @@ export class Person {
       this.limb(s + '_Thigh', s + '_Calf', s + '_Foot', at[s], bend.set(0, 0.15, 1).applyQuaternion(this.root.quaternion))
       foot.updateWorldMatrix(true, false)
       this.set(foot, flat, 1)
+    }
+  }
+  /** Moves the hips onto the seat, bends the back towards the bars and puts the feet where they belong. */
+  private saddle(r: NonNullable<Person['rider']>) {
+    this.tilt.rotation.set(r.pitch * r.w, 0, r.roll * r.w)
+    this.root.updateMatrixWorld(true)
+    this.tilt.position.copy(this.bones.Pelvis.getWorldPosition(a).negate().add(r.hip).multiplyScalar(r.w).applyQuaternion(q1.copy(this.root.quaternion).invert()))
+    this.root.updateMatrixWorld(true)
+    this.pitch('Spine', r.fold * 0.6 * r.w); this.pitch('Spine1', r.fold * 0.4 * r.w); this.pitch('Head', -r.fold * 0.7 * r.w)
+    for (const s of ['L', 'R'] as const) {
+      this.limb(s + '_Thigh', s + '_Calf', s + '_Foot', r[s], bend.set(s === 'L' ? 0.1 : -0.1, 0.4, 1).applyQuaternion(this.root.quaternion), r.w)
+      // Toes point ahead and a little down
+      const foot = this.bones[s + '_Foot']
+      foot.updateWorldMatrix(true, false)
+      this.along(s + '_Foot', b.set(0, -0.97, -0.22).normalize().applyQuaternion(this.root.quaternion).clone(), r.w)
     }
   }
   /** How far the knees bend, in metres. */

@@ -1,5 +1,6 @@
 import { cloud } from '../client'
 import type { Saved } from './explore'
+import type { Cycle, CycleDesign } from './cycling'
 
 export type Activity =
   | 'cricket' | 'football' | 'basketball' | 'badminton' | 'weights' | 'treadmill' | 'spot' | 'study' | 'class'
@@ -139,3 +140,7 @@ export const find = (id: string) => call<string[]>('find', { secret: id })
 export const seats = () => call<Seats>('seats')
 /** Writes the player's own name on a seat from 0 to 39, for good. */
 export const takeSeat = (seat: number) => call<Seats>('take_seat', { seat })
+/** Everyone's cycles, with their places in the stand. */
+export const cycles = () => call<Cycle[]>('cycles')
+/** Saves the player's design from level 2, and keeps a place for it the first time. */
+export const saveCycle = (design: CycleDesign) => call<Cycle[]>('save_cycle', { design })
