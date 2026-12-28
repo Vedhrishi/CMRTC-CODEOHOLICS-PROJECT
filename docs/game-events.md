@@ -4,7 +4,7 @@ Built on the accounts in [game-accounts.md](game-accounts.md). Players press N i
 
 ## Setting up
 
-Run `supabase/migrations/202612280004_events.sql` in the Supabase SQL editor, after `202612280003_game.sql`. Nothing else needs a key or a setting.
+Run `supabase/migrations/202612280004_events.sql` in the Supabase SQL editor, after `202612280003_game.sql`. Then run `202612280005_cricket_distance.sql`, which lets cricket partners stand a pitch length apart. Nothing else needs a key or a setting.
 
 ## Who can do what
 

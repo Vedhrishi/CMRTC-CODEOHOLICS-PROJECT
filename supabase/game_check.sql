@@ -117,6 +117,11 @@ begin
  perform pg_temp.beat(5,15,-36,-140,'basketball',5,array['00000000-0000-4000-8000-000000000004']::uuid[]);
  v:=pg_temp.beat(4,15,-38,-140,'basketball',5,array['00000000-0000-4000-8000-000000000005']::uuid[]);end loop;
  perform pg_temp.want((v->>'xp')::int=64 and (v->>'tokens')::int=5 and (v->>'points')::int=6,'basketball together pays half as much xp again');
+ update game.players set seconds='{}' where id in('00000000-0000-4000-8000-000000000004','00000000-0000-4000-8000-000000000005');
+ for i in 1..5 loop
+ perform pg_temp.beat(5,20,-80,-80,'cricket',5,array['00000000-0000-4000-8000-000000000004']::uuid[]);
+ v:=pg_temp.beat(4,15,-80,-98.1,'cricket',5,array['00000000-0000-4000-8000-000000000005']::uuid[]);end loop;
+ perform pg_temp.want(exists(select 1 from game.ledger l where l.player=auth.uid() and l.ref='cricket+team'),'cricket partners a pitch apart are a team');
  update game.players set xp=xp-50 where id in('00000000-0000-4000-8000-000000000004','00000000-0000-4000-8000-000000000005');
 
  -- Canteen
