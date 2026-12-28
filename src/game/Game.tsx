@@ -225,6 +225,7 @@ function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Soc
           </div>
         </Panel>
       )}
+      {ui.panel === 'seat' && <Seat game={game} name={me.name ?? ''} close={close} />}
       {ui.panel === 'food' && <Menu game={game} ui={ui} close={close} />}
       {ui.panel === 'jobs' && (
         <Panel title="Chores" close={close}>
@@ -248,7 +249,7 @@ function Overlay({ game, opt, social }: { game: Game; opt: Options; social?: Soc
             {(touch ? [['Left circle', 'Move, push further to run'], ['Drag', 'Look around'], ['Use', 'Start what is beside you'], ['Greet', 'Greet someone beside you'], ['Emote', 'Wave, clap, dance'], ['Stop', 'End a sport or stand up']] : [['W A S D', 'Move'], ['Shift', 'Sprint'], ['C', 'Walk slowly'], ['Space', 'Jump'], ['Mouse', 'Look, click to play a shot'], ['E', 'Use or start'], ['Q', 'Stop or stand up'], ['F', 'Greet someone beside you'], ['B', 'Emotes, or press 1 to 6'], ['J', 'Chores'], ['Esc', 'Menu, map, save and leave'], ['Tab', 'Leaderboard'], ['N', 'Notice board'], ['P', 'People'], ['M', 'Sound'], ...(ui.practice ? [] : [['T', 'Chat'], ['V', 'Mic on or off'], ['K', 'Voice, teams and muting']]), ['H', 'This help']]).map(([k, t]) => <li key={k}><kbd>{k}</kbd> {t}</li>)}
           </ul>
           <p>Time on campus earns points. Cricket, football, basketball and badminton pay 5 tokens a minute, which buy food in the canteen. Food restores energy.</p>
-          <p>Press L to change your look, three times in all. The wall of remembrance at the south end takes one name plate from you, for good. The library opens at level 2. The gym and the auditorium above the library open at level 3. Blocks A, B and C have club stalls in their courtyards, and stairs and a lift to the upper floors. A campus day lasts 15 minutes.</p>
+          <p>Press L to change your look, three times in all. The wall of remembrance at the south end takes one name plate from you, for good. The library opens at level 2. The gym and the auditorium above the library open at level 3. Blocks A, B and C have club stalls in their courtyards, and stairs and a lift to the upper floors. The CodeOHolics members room is behind the stage in Block B. A campus day lasts 15 minutes.</p>
           {me.admin && <p><a href="/play/admin">Open the admin page</a></p>}
           <span className={css.ends}><button className={css.main} onClick={close}>Start walking</button>{opt.signOut && <button onClick={() => void opt.signOut!().then(() => location.reload())}>Sign out</button>}</span>
         </Panel>
@@ -300,6 +301,17 @@ function Picker({ game, ui }: { game: Game; ui: Ui }) {
       <button className={css.main} disabled={busy}>{busy ? 'Walking in…' : 'Walk in'}</button>
       {error && <p className={css.warn}>{error}</p>}
     </form>
+  )
+}
+
+function Seat({ game, name, close }: { game: Game; name: string; close: () => void }) {
+  const [busy, wait] = useState(false), [error, fail] = useState('')
+  return (
+    <Panel title={`Seat ${game.seat + 1}`} close={close}>
+      <p>This writes <b>{name}</b> on the seat for everyone to see. You get one seat, and it stays for good.</p>
+      <button className={css.main} disabled={busy} onClick={async () => { wait(true); const wrong = await game.takeSeat(); if (wrong) { fail(wrong); wait(false) } }}>{busy ? 'Writing…' : 'Write my name'}</button>
+      {error && <p className={css.warn} role="alert">{error}</p>}
+    </Panel>
   )
 }
 

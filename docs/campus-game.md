@@ -33,6 +33,8 @@ The seating steps drop 1.92 m from the drive to the ground in six steps. Their h
 - A hidden thing needs one line in `secrets` in `explore.ts` and one row in `game.secrets`. Never list, count or hint at one a player has not found.
 - Lettering: Black Ops One and Mr Dafoe, SIL Open Font License, in `src/game/fonts`.
 
+The CodeOHolics members room (`members.ts`) is behind the stage in Block B, through a double door in the courtyard's back wall. Anyone can walk in. An admin approves members under "Members room" on the dashboard, and each member can then write their own name on one of 40 seats, for good. The database enforces this (`202612280013_members.sql`, checked by `supabase/members_check.sql`). In the practice game everyone is a member. The room's place and size are a guess.
+
 ## Added 28 December, evening
 
 - **Auditorium** above the library (level 3): stairs in Block D's tower, stage, seats. `hall` in `plan.ts`, built in `hall.ts`. Its look follows the college tour; the place in the building is a choice.

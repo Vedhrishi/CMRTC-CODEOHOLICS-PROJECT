@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { Kit, type Axis, type Box, type Hole } from './kit'
 import { canvasTexture, sign, type Materials } from './materials'
+import { buildMembers, membersDoor, type Members } from './members'
 import { buildStalls } from './stalls'
 import { buildGarden } from './garden'
 import { buildHall } from './hall'
@@ -16,6 +17,7 @@ export type Campus = {
   doors: Record<'library' | 'gym' | 'auditorium', Box[]>
   interiors: { zone: string; rect: Rect; mesh: THREE.Object3D[]; above: number }[]
   benches: { x: number; y: number; z: number; r: number }[]
+  members: Members
 }
 
 export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
@@ -147,7 +149,7 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
     k.box('tile', cx0, cx1 + 2, 0, 0.02, cz0 - 2, cz0); k.box('tile', cx0, cx1 + 2, 0, 0.02, cz1, cz1 + 2); k.box('tile', cx1, cx1 + 2, 0, 0.02, cz0, cz1)
     put(sign(main ? 'CODEOHOLICS CLUB' : 'CLUB STALLS', 3.6, 0.42, { bg: main ? '#12303c' : '#7a2226', font: 'Barlow, Arial, sans-serif' }), 24.9, 2.72, zc, -Math.PI / 2)
     for (const [axis, c, out, a0, a1] of [['z', cx0, 1, cz0, cz1], ['z', cx1, -1, cz0, cz1], ['x', cz0, 1, cx0, cx1], ['x', cz1, -1, cx0, cx1]] as [Axis, number, number, number, number][]) {
-      const back = c - out * 2, open = axis === 'z' && c === cx0
+      const back = c - out * 2, open = axis === 'z' && c === cx0, members = main && axis === 'z' && !open
       if (axis === 'x' && out > 0) {
         // This side has the lift: a shaft with an opening on every floor
         const l = liftAt(wing.id)!.x, holes = Array.from({ length: 5 }, (_, f) => ({ a0: l - 0.65, a1: l + 0.65, y0: f * STOREY, y1: f * STOREY + 2.15 }))
@@ -160,13 +162,14 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
           put(sign(f ? `LIFT  FLOOR ${f}` : 'LIFT  GROUND', 1.4, 0.24, { bg: '#1d4f6b', font: 'Barlow, Arial, sans-serif' }), l, y + 2.42, back + 0.05, 0)
         }
         k.solid(l - 0.75, l + 0.75, 0, 2.2, back - 0.1, back)
-      } else if (!open) k.slab(axis, 'cream', a0 - 2, a1 + 2, 0, H, back, back - out * 0.1, true)
+      } else if (members) k.wall(axis, 'cream', a0 - 2, a1 + 2, 0, H, back, back - out * 0.1, [membersDoor])
+      else if (!open) k.slab(axis, 'cream', a0 - 2, a1 + 2, 0, H, back, back - out * 0.1, true)
       else k.slab(axis, 'cream', a0 - 2, a1 + 2, STOREY, H, back, back - out * 0.1, true)
       for (let f = 0; f < 5; f++) {
         const y = f * STOREY
         if (f) { k.slab(axis, 'white', a0, a1, y - 0.3, y, c, back); k.slab(axis, f % 2 ? 'blue' : 'white', a0, a1, y, y + 1, c, c - out * 0.14); k.slab(axis, 'steel', a0, a1, y + 1.02, y + 1.07, c - out * 0.04, c - out * 0.1) }
-        if (!(open && f === 0)) for (let a = a0 + 2.4; a < a1 - 1.5; a += 4.6) { k.slab(axis, 'maroonwood', a - 0.5, a + 0.5, y + 0.02, y + 2.15, back, back + out * 0.04); k.slab(axis, 'frame', a + 1.1, a + 2.7, y + 0.95, y + 2.15, back, back + out * 0.04) }
-        if (!open && f === 0) k.wall(axis, 'dado', a0 - 2, a1 + 2, 0, 1.15, back, back + out * 0.02, axis === 'x' && out > 0 ? [{ a0: liftAt(wing.id)!.x - 0.75, a1: liftAt(wing.id)!.x + 0.75, y0: 0, y1: 1.15 }] : [], false)
+        if (!(open && f === 0)) for (let a = a0 + 2.4; a < a1 - 1.5; a += 4.6) { if (members && !f && Math.abs(a - zc) < 1) continue; k.slab(axis, 'maroonwood', a - 0.5, a + 0.5, y + 0.02, y + 2.15, back, back + out * 0.04); k.slab(axis, 'frame', a + 1.1, a + 2.7, y + 0.95, y + 2.15, back, back + out * 0.04) }
+        if (!open && f === 0) k.wall(axis, 'dado', a0 - 2, a1 + 2, 0, 1.15, back, back + out * 0.02, axis === 'x' && out > 0 ? [{ a0: liftAt(wing.id)!.x - 0.75, a1: liftAt(wing.id)!.x + 0.75, y0: 0, y1: 1.15 }] : members ? [membersDoor] : [], false)
       }
       for (let a = a0; a <= a1 + 0.01; a += (a1 - a0) / 4) k.slab(axis, 'blue', a - 0.2, a + 0.2, 0, H, c + out * 0.02, c - out * 0.4, true)
       k.slab(axis, 'white', a0, a1, H - 0.5, H + 0.35, c, c - out * 0.3)
@@ -605,11 +608,11 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
     auditorium: [k.solid(towerDoor.x - towerDoor.w / 2, towerDoor.x + towerDoor.w / 2, 0, 3, frontD - 0.3, frontD, 'door')],
   }
   const seats = buildHall(k, put, room)
-  const boards = buildStalls(k)
+  const boards = buildStalls(k), members = buildMembers(k, lamps)
   const built = k.build()
-  built.add(...boards)
+  built.add(...boards, ...members.meshes)
   group.add(built, signs)
   const interiors = [...wings, { id: 'library', rect: library }, { id: 'hall', rect: library }, { id: 'tower', rect: tower }, { id: 'gym', rect: gym }, { id: 'canteen', rect: canteen }].map((r) => ({ zone: r.id, rect: r.rect as Rect, mesh: built.children.filter((c) => c.name.startsWith(r.id + '-in|')) as THREE.Object3D[], above: r.id === 'hall' ? hall.y0 : -9 }))
   group.add(...seats); interiors.find((i) => i.zone === 'hall')!.mesh.push(...seats)
-  return { group, boxes: k.boxes, lamps, trees, props, doors, interiors, benches }
+  return { group, boxes: k.boxes, lamps, trees, props, doors, interiors, benches, members }
 }

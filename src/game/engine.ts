@@ -16,6 +16,7 @@ import { DELAY, Track } from './track'
 import { classDoors, markWalls, MARKS, towerDoor, hall, hallFloor, rowAt, ROWS, seatsAt, benchSeats, chores, edge, floorAt, foods, frontD, frontK, gym, heightAt, inside, noticeBoards, library, paintWalls, people, pitch, placeAt, places, wings, PLINTH, court, gallery, tap, liftAt, goal, STOREY, roundOf, type ChoreId, type PlaceId } from './plan'
 import type { Backend, Player } from './practice'
 import type { News } from './social'
+import { seats } from './members'
 import { Sound } from './sound'
 import { Nights, sinceMidnight } from './nights'
 import { clockText, DayNight, hourAt } from './sky'
@@ -43,7 +44,7 @@ export const moves: { id: Anim; name: string; ms: number }[] = [
   { id: 'wave', name: 'Wave', ms: 2700 }, { id: 'clap', name: 'Clap', ms: 5000 }, { id: 'cheer', name: 'Cheer', ms: 4800 },
   { id: 'dance', name: 'Dance', ms: 15500 }, { id: 'laugh', name: 'Laugh', ms: 5600 }, { id: 'stretch', name: 'Stretch', ms: 6300 },
 ]
-export type Panel = 'voice' | 'pause' | 'lift' | 'person' | 'club' | 'moves' | 'food' | 'jobs' | 'board' | 'help' | 'news' | 'people' | 'chat' | 'water' | 'look' | 'mark' | null
+export type Panel = 'seat' | 'voice' | 'pause' | 'lift' | 'person' | 'club' | 'moves' | 'food' | 'jobs' | 'board' | 'help' | 'news' | 'people' | 'chat' | 'water' | 'look' | 'mark' | null
 export type Notice = { title: string; by: string; when?: string }
 export type Ui = {
   phase: Phase; progress: number; me: Player | null; place: string; clock: string; night: boolean
@@ -519,6 +520,21 @@ export class Game {
     this.hero?.dispose(); this.hero = undefined
     this.set({ phase: 'title', panel: null, job: null, prompt: null, near: '', sport: null, toast: '', chat: [], looked: false })
   }
+  private seatAt = 0
+  /** The seat in the members room the player is about to write on. */
+  seat = 0
+  private async readSeats() {
+    this.seatAt = performance.now() + 20000
+    try { this.campus.members.show(await this.opt.backend.seats()) } catch { /* try again shortly */ }
+  }
+  /** Puts the player's own name on the chosen seat. Gives back what went wrong, if anything did. */
+  async takeSeat() {
+    try {
+      this.campus.members.show(await this.opt.backend.takeSeat(this.seat))
+      this.open(null); this.sound.good(); this.say('Your name is on the seat for good', 5000)
+      return ''
+    } catch (e) { void this.readSeats(); return (e as Error).message }
+  }
   private connect(me: Player) {
     if (this.live || !this.opt.live) return
     this.voice = new Voice((m) => this.live?.voice(m), (text, ms) => this.say(text, ms))
@@ -921,6 +937,13 @@ export class Game {
     }
     if (!this.marks.some((m) => m.mine)) for (const w of markWalls) { const long = w.ry === 0, mid = w.panels * MARKS.panel / 2; a.push({ x: long ? w.x + mid : w.x - 2, z: long ? w.z + 2 : w.z + mid, r: mid, text: 'Leave your name on the wall', run: () => this.open('mark') }) }
     for (const s of stalls) a.push({ x: s.stand[0], z: s.stand[1], r: 1.7, text: `Visit ${s.name}`, run: () => this.visit(s.club) })
+    const room = this.campus.members.list
+    if (room && this.campus.members.near(this.pos) && !room.seats.some((s) => s.mine)) seats.forEach((s, k) => {
+      if (room.seats.some((q) => q.seat === k)) return
+      const spot = { x: s.x - 0.8, z: s.z, r: 0.8 }
+      if (room.member) a.push({ ...spot, text: `Write your name on seat ${k + 1}`, run: () => { this.seat = k; this.open('seat') } })
+      else a.push({ ...spot, text: 'Only approved members can write on a seat', run: () => this.say('Ask an admin to approve you as a CodeOHolics member'), blocked: true })
+    })
     a.push({ x: court.x, z: court.z, r: 11, text: 'Play basketball', run: () => this.start('basketball') })
     a.push({ x: pitch.x, z: pitch.z, r: 13, text: 'Play cricket', run: () => this.start('cricket') })
     a.push({ x: goal.x, z: goal.spot + 2, r: 9, text: 'Play football', run: () => this.start('football') })
@@ -1180,6 +1203,7 @@ export class Game {
     }
     wind.value += dt
     if (phase === 'play') this.move(dt)
+    this.campus.members.update(dt, [this.pos, ...[...this.peers.values()].flatMap((o) => (o.pos ? [o.pos] : []))])
     this.npc(dt)
     this.hands()
     this.settle(dt)
@@ -1205,6 +1229,7 @@ export class Game {
       if (now - this.lastBeat > 11000 || (at.id !== this.lastPlace && now - this.lastBeat > 1500)) { this.lastPlace = at.id; void this.pulse() }
       this.send(now)
       this.chart()
+      if (now > this.seatAt && this.campus.members.near(this.pos)) void this.readSeats()
       if (now > this.marksAt && at.id === 'garden') void this.readMarks()
       for (const [w, due] of this.paintDue) if (now > due) { this.paintDue.delete(w); void this.fetchWall(w) }
       // One wall every 15 seconds, in turn, in case the news of a drawing got lost
