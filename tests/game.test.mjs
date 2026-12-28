@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { canteen, chores, edge, foods, ground, gym, inside, levelFor, library, GROUND_Y, heightAt, liftAt, noticeBoards, paintWalls, places, placeAt, roundOf, wings, xpFor } from '../src/game/plan.ts'
+import { canteen, chores, edge, floorAt, foods, ground, hall, hallFloor, gym, inside, levelFor, library, GROUND_Y, heightAt, liftAt, noticeBoards, paintWalls, places, placeAt, roundOf, wings, xpFor } from '../src/game/plan.ts'
 import { clubs } from '../src/game/clubs.ts'
 import { practice } from '../src/game/practice.ts'
 import { hourAt, sunAt } from '../src/game/sky.ts'
@@ -16,11 +16,25 @@ test('blocks A, B and C follow one another from the gate', () => {
   assert.deepEqual(wings.map((w) => w.id), ['block-a', 'block-b', 'block-c'])
   assert.ok(wings[0].rect[3] > wings[1].rect[3] && wings[1].rect[3] > wings[2].rect[3])
 })
-test('the library and gym need levels and the rest of the campus does not', () => {
+test('the auditorium sits above the library and its stairs meet the hall', () => {
+  assert.equal(placeAt(-50, -170, 0.75).id, 'library')
+  assert.equal(placeAt(-50, -170, 7).id, 'auditorium')
+  assert.equal(placeAt(-76, -165).id, 'auditorium')
+  let y = 0
+  for (let z = -160; z >= -186; z -= 0.1) { const h = floorAt(-76.3, z, y); assert.ok(h >= y - 1e-9 && h - y < 0.2, `step at ${z}`); y = h }
+  assert.equal(y, 9)
+  assert.equal(floorAt(-68, -183.4, y), 9)
+  for (let x = -68; x < -33.5; x += 0.1) { const h = floorAt(x, -179.2, y); assert.ok(Math.abs(h - y) < 0.2); y = h }
+  assert.ok(y > hall.y0 && hallFloor(-30, -173) < hall.y1)
+  assert.ok(floorAt(-50, -170, 0.75) < 1)
+})
+
+test('the library, gym and auditorium need levels and the rest of the campus does not', () => {
   const level = Object.fromEntries(places.map((p) => [p.id, p.level]))
   assert.equal(level.library, 2)
   assert.equal(level.gym, 3)
-  assert.ok(places.filter((p) => !['library', 'gym'].includes(p.id)).every((p) => p.level <= 1))
+  assert.equal(level.auditorium, 3)
+  assert.ok(places.filter((p) => !['library', 'gym', 'auditorium'].includes(p.id)).every((p) => p.level <= 1))
   assert.equal(placeAt(-51, -170).id, 'library')
   assert.equal(levelFor(xpFor(3)), 3)
   assert.equal(levelFor(xpFor(3) - 1), 2)

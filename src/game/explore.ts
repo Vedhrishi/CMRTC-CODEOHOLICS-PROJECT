@@ -1,4 +1,4 @@
-import { benchSeats, canteen, court, edge, goal, gym, library, noticeBoards, paintWalls, pitch, places, wings } from './plan'
+import { benchSeats, canteen, court, edge, goal, gym, library, noticeBoards, paintWalls, pitch, places, tap, TOWER, wings } from './plan'
 import { stalls } from './stalls'
 
 /** What the server keeps for the map. cells is one '1' or '0' for each square, or null before the first save. */
@@ -20,6 +20,7 @@ export const spots: Spot[] = [
   { id: 'gate', name: 'Main gate', kind: 'place', x: 0, z: -4 },
   ...wings.map((w): Spot => ({ id: w.id, name: w.name, kind: 'place', x: 20, z: (w.rect[2] + w.rect[3]) / 2 })),
   { id: 'library', name: 'Library', kind: 'place', x: (library[0] + library[1]) / 2, z: library[3] - 4, level: level('library') },
+  { id: 'auditorium', name: 'Auditorium stairs', kind: 'place', x: (library[0] + TOWER.lane) / 2, z: TOWER.foot, level: level('auditorium') },
   { id: 'gym', name: 'Gym', kind: 'place', x: (gym[0] + gym[1]) / 2, z: gym[3] - 4, level: level('gym') },
   { id: 'canteen', name: 'Canteen', kind: 'place', x: (canteen[0] + canteen[1]) / 2, z: (canteen[2] + canteen[3]) / 2 },
   { id: 'cricket', name: 'Cricket pitch', kind: 'sport', x: pitch.x, z: pitch.z },
@@ -30,7 +31,7 @@ export const spots: Spot[] = [
   ...stalls.map((s): Spot => ({ id: `stall-${s.club}`, name: `${s.name} stall`, kind: 'stall', x: s.x, z: s.z })),
 ]
 /** Hidden things. They are never listed, counted or hinted at until the player finds them. */
-export const secrets: Spot[] = [{ id: 'pump-room', name: 'Pump room', kind: 'secret', x: 26.4, z: -133.6 }]
+export const secrets: Spot[] = [{ id: 'pump-room', name: 'Pump room', kind: 'secret', x: tap.x, z: tap.z }]
 export const seats = benchSeats.map(([x, z]) => [x, z] as const)
 
 /** The squares that count towards the whole map: inside the walls, without the hostel side that has its own wall. */
