@@ -1,0 +1,107 @@
+import type { Activity, Art, Character, Chore, Drawing, Food, Mark, Me, Rank, Wall } from './client'
+import { chores, foods, levelFor, placeAt } from './plan'
+
+/** The calls the game makes for saved data. client.ts and the practice version both fit it. */
+export type Backend = {
+  me(): Promise<Me>
+  join(name: string, character: Character): Promise<Me>
+  beat(b: { x: number; z: number; activity: Activity | null; inputs: number; partners?: string[] }): Promise<Me>
+  startChore(id: Chore): Promise<Me>
+  completeChore(id: Chore): Promise<Me>
+  buyFood(id: Food): Promise<Me>
+  leaderboard(): Promise<Rank[]>
+  graffiti(wall: Wall, since?: number): Promise<Drawing[]>
+  paint(wall: Wall, art: Art): Promise<{ id: string }>
+  reportGraffiti(id: string, reason: string): Promise<null>
+  setLook(looks: Character): Promise<Me>
+  marks(): Promise<Mark[]>
+  leaveMark(m: { text: string; color: string }): Promise<Mark>
+  adminMark(slot: number, keep: boolean): Promise<null>
+}
+
+const KEY = 'cmrtc-campus-practice'
+const WEEK = 7 * 864e5
+export type Player = Me
+type Save = Player & { beatAt: number; day: string; art: Drawing[]; mark?: Mark }
+
+/** Browser-only version for trying the game without accounts. Nothing here is protected or shared. */
+export function practice(): Backend {
+  const fresh = (): Save => ({
+    id: 'you', name: null, character: null, level: 1, xp: 0, points: 0, tokens: 0, energy: 100, stats: { strength: 0, stamina: 0, agility: 0 },
+    choresToday: {}, tired: false, status: 'active', reason: '', admin: false, serverTime: Date.now(), beatAt: 0, day: '', art: [],
+  })
+  let s = fresh()
+  try { s = { ...s, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') } } catch { /* storage is off, play without saving */ }
+  s.beatAt = 0
+  let campusDay = 0
+  const deal = () => {
+    const now = Math.floor(Date.now() / 9e5), last = s.chores ?? []
+    if (campusDay === now && last.some((c) => !c.done)) return
+    campusDay = now
+    const left = chores.filter((c) => (s.choresToday[c.id] ?? 0) < c.perDay && !(c.where as string).includes('level'))
+    s.chores = left.map((c) => ({ c, n: Math.random() + (last.some((q) => q.id === c.id) ? 1 : 0) })).sort((a, b) => a.n - b.n)
+      .slice(0, 4).map(({ c }) => ({ id: c.id, done: false, perDay: c.perDay }))
+  }
+  const out = (): Me => {
+    const day = new Date().toDateString()
+    if (s.day !== day) { s.day = day; s.choresToday = {} }
+    deal()
+    s.level = levelFor(s.xp); s.serverTime = Date.now()
+    try { localStorage.setItem(KEY, JSON.stringify(s)) } catch { /* as above */ }
+    return { ...s, stats: { ...s.stats }, choresToday: { ...s.choresToday } }
+  }
+  return {
+    me: async () => out(),
+    join: async (name, character) => { s.name = name.slice(0, 24); s.character = character; return out() },
+    beat: async ({ x, z, activity, inputs, partners }) => {
+      const now = Date.now(), min = s.beatAt ? Math.min(20, (now - s.beatAt) / 1000) / 60 : 0
+      s.beatAt = now
+      if (!inputs || !min) return out()
+      const place = placeAt(x, z).id, sport = ['cricket', 'football', 'basketball', 'badminton'].includes(activity ?? ''), gym = ['weights', 'treadmill', 'spot'].includes(activity ?? '')
+      const tiring = sport || gym, able = !tiring || !s.tired, boost = partners?.length ? 1.5 : 1
+      s.points += min * (partners?.length ? 2 : 1)
+      s.xp += min * (!able ? 1 : gym ? 6 * boost : activity === 'study' || activity === 'class' ? 5 : sport ? 4 * boost : 1)
+      if (sport && able) { s.tokens += 5 * min; s.stats.agility += min }
+      if (gym && able && place === 'gym') { if (activity === 'treadmill') s.stats.stamina += min; else s.stats.strength += min }
+      s.energy = Math.max(0, Math.min(100, s.energy + min * (tiring && activity !== 'spot' ? -2 : 1)))
+      s.tired = s.energy <= 0 || (!!s.tired && s.energy < 20)
+      return out()
+    },
+    startChore: async () => out(),
+    completeChore: async (id) => {
+      out()
+      const done = s.choresToday[id] ?? 0, pay = chores.find((c) => c.id === id)!
+      if (done >= pay.perDay) throw Error('You have done this chore enough for today')
+      s.choresToday[id] = done + 1; s.chores = s.chores?.map((c) => (c.id === id ? { ...c, done: true } : c)); s.points += pay.points; s.xp += pay.xp
+      return out()
+    },
+    buyFood: async (id) => {
+      const f = foods.find((q) => q.id === id)!
+      if (s.tokens < f.price) throw Error(`You need ${f.price} tokens for ${f.name.toLowerCase()}`)
+      s.tokens -= f.price; s.energy = Math.min(100, s.energy + f.energy); s.tired = !!s.tired && s.energy < 20
+      return out()
+    },
+    leaderboard: async () => [{ rank: 1, name: s.name ?? 'You', level: levelFor(s.xp), points: Math.floor(s.points), tokens: Math.floor(s.tokens), online: true, me: true }],
+    graffiti: async (wall, since = 0) => {
+      s.art = s.art.filter((d) => Date.now() - d.painted < WEEK)
+      return s.art.filter((d) => d.wall === wall && d.painted > since)
+    },
+    paint: async (wall, art) => {
+      const id = String(Date.now())
+      s.art = [...s.art, { id, wall, art, by: s.name ?? 'You', mine: true, painted: Date.now() }].slice(-24)
+      out()
+      return { id }
+    },
+    reportGraffiti: async (id) => { s.art = s.art.filter((d) => d.id !== id); out(); return null },
+    setLook: async (looks) => { s.character = looks; return out() },
+    marks: async () => (s.mark ? [s.mark] : []),
+    leaveMark: async ({ text, color }) => {
+      if (s.mark) throw Error('You have already left your mark. It stays for good.')
+      s.mark = { slot: 0, name: s.name ?? 'You', text: text.trim().slice(0, 60), color, model: s.character?.model ?? 'arjun', mine: true, hidden: false }
+      out()
+      return s.mark
+    },
+    adminMark: async () => null,
+  }
+}
+export const choreName = (id: string) => chores.find((c) => c.id === id)?.name ?? id

@@ -4,7 +4,28 @@ import type { Command } from './model'
 import { createClient } from '@supabase/supabase-js'
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL,
   key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+/** How this page was opened: back from a sign-in that worked, from one that didn't, or neither. */
+export const arrival = arrive()
 export const cloud = url && key ? createClient(url, key) : null
+function arrive() {
+  if (typeof window === 'undefined') return ''
+  if (new URLSearchParams(location.hash.slice(1)).has('access_token')) return 'in'
+  return tidyAddress() ? 'failed' : ''
+}
+/** Takes a sign-in error out of the address, so it isn't shown, shared or bookmarked. Says whether there was one. */
+export function tidyAddress() {
+  const here = new URL(location.href),
+    hash = new URLSearchParams(here.hash.slice(1)),
+    keys = ['error', 'error_code', 'error_description']
+  if (!keys.some((k) => here.searchParams.has(k) || hash.has(k))) return false
+  for (const k of [...keys, 'sb']) {
+    here.searchParams.delete(k)
+    hash.delete(k)
+  }
+  here.hash = hash.toString()
+  history.replaceState(history.state, '', here)
+  return true
+}
 export const local =
   (process.env.NODE_ENV === 'development' && !cloud) || process.env.NEXT_PUBLIC_OFFLINE === 'yes'
 export type RequestData = { cmd?: Command; role?: string; room?: string; pos?: Peer }

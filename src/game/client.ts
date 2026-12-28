@@ -1,0 +1,99 @@
+import { cloud } from '../client'
+
+export type Activity =
+  | 'cricket' | 'football' | 'basketball' | 'badminton' | 'weights' | 'treadmill' | 'spot' | 'study' | 'class'
+export type Chore =
+  | 'sweep-corridor' | 'water-plants' | 'pick-litter' | 'arrange-books' | 'wipe-boards' | 'straighten-benches'
+  | 'clear-tables' | 'pin-notices' | 'rack-weights' | 'collect-balls' | 'set-chairs' | 'check-lamps'
+export type Food = 'samosa' | 'chai' | 'dosa' | 'biryani'
+export type Wall = 'wall-gate' | 'wall-east' | 'wall-court' | 'wall-block-a'
+export type Character = {
+  model: 'arjun' | 'ananya' | 'dev' | 'meera' | 'kabir' | 'sana' | 'rahul' | 'priya'
+  /** Clothes colours as '#rrggbb'. Left out for the original clothes. */
+  top?: string | null
+  bottom?: string | null
+}
+export type Me = {
+  id: string
+  name: string | null
+  character: Character | null
+  level: number
+  xp: number
+  points: number
+  tokens: number
+  energy: number
+  /** Energy ran out. Sport and gym pay nothing until the player eats or rests to 20 energy. */
+  tired: boolean
+  stats: { strength: number; stamina: number; agility: number }
+  choresToday: Partial<Record<Chore, number>>
+  /** The chores the server picked for this player. New ones come each campus day and once all are done. */
+  chores?: { id: Chore; done: boolean; perDay: number }[]
+  status: 'active' | 'pending' | 'kicked' | 'banned'
+  reason: string
+  admin: boolean
+  serverTime: number
+  /** The Google account's name, only before the player has joined. */
+  suggested?: string | null
+}
+export type Rank = {
+  rank: number
+  name: string
+  level: number
+  points: number
+  tokens: number
+  online: boolean
+  /** When they last played, in milliseconds. */
+  last?: number
+  me: boolean
+}
+/** size is the brush width as a share of the wall's height, 0.002 to 0.1. Points run from 0 to 1. */
+export type Art = { strokes: { color: string; size: number; points: [number, number][] }[] }
+export type Drawing = { id: string; wall: Wall; art: Art; by: string; mine: boolean; painted: number }
+/** A player's place on the remembrance board. Hidden marks reach only their player and admins. */
+export type Mark = { slot: number; name: string; text: string; color: string; model: Character['model']; mine: boolean; hidden: boolean }
+
+/** False until the Supabase settings are filled in. Use the practice version then. */
+export const configured = !!cloud
+export const signedOut = 'Sign in first'
+
+export async function call<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
+  if (!cloud) throw Error('Player accounts are not set up yet')
+  const { data: auth } = await cloud.auth.getSession()
+  if (!auth.session) throw Error(signedOut)
+  const { data, error } = await cloud.rpc('game_' + name, args)
+  // P0001 is a message the game rules wrote for the player. Anything else is technical.
+  if (error) throw Error(error.code === 'P0001' ? error.message : 'Could not reach the game. Try again.')
+  return data as T
+}
+
+export async function signIn(email: string) {
+  if (!cloud) throw Error('Player accounts are not set up yet')
+  const { error } = await cloud.auth.signInWithOtp({
+    email,
+    options: { emailRedirectTo: location.origin + location.pathname },
+  })
+  if (error) throw error
+}
+export async function signOut() {
+  await cloud?.auth.signOut()
+}
+export const me = () => call<Me>('me')
+/** The name is fixed after the first join. Later calls only change the character. */
+export const join = (name: string, character: Character) => call<Me>('join', { name, looks: character })
+export const beat = (b: { x: number; z: number; activity: Activity | null; inputs: number; partners?: string[] }) =>
+  call<Me>('beat', b)
+/** Call at the right place, do the work, then call completeChore. */
+export const startChore = (id: Chore) => call<Me>('chore_start', { chore: id })
+export const completeChore = (id: Chore) => call<Me>('chore', { chore: id })
+export const buyFood = (id: Food) => call<Me>('buy', { food: id })
+export const leaderboard = () => call<Rank[]>('leaderboard')
+/** Drawings on one wall. Pass since (a serverTime) to get only newer ones. */
+export const graffiti = (wall: Wall, since = 0) => call<Drawing[]>('graffiti', { wall, since })
+export const paint = (wall: Wall, art: Art) => call<{ id: string }>('paint', { wall, art })
+export const reportGraffiti = (id: string, reason: string) => call<null>('report', { id, reason })
+export const setLook = (looks: Character) => call<Me>('look', { looks })
+/** The remembrance board. Each player leaves one mark, for good. Text is 1 to 60 letters, color '#rrggbb'. */
+export const marks = () => call<Mark[]>('marks')
+export const leaveMark = (m: { text: string; color: string }) => call<Mark>('leave_mark', m)
+/** Admins only. keep false takes a mark down, true puts it back. */
+export const adminMark = (slot: number, keep: boolean) => call<null>('admin_mark', { slot, keep })

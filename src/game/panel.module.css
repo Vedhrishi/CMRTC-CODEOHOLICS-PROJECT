@@ -1,0 +1,25 @@
+.back { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 16px; background: rgb(10 16 14 / 45%); }
+.panel, .page { color: #f3f1ea; font: 15px/1.45 system-ui, sans-serif; }
+.panel { width: min(680px, 100%); max-height: 86vh; overflow: auto; padding: 20px 22px; border-radius: 10px; background: rgb(20 27 25 / 92%); }
+.page { position: fixed; inset: 0; overflow: auto; padding: 24px max(16px, calc(50vw - 540px)) 60px; background: #141b19; }
+.panel h1, .page h1 { margin: 0 0 12px; font-size: 24px; font-weight: 650; }
+.page h2 { margin: 32px 0 10px; font-size: 18px; font-weight: 600; }
+.scroll { overflow-x: auto; }
+.table { width: 100%; table-layout: auto; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.table th { padding: 6px 8px; font-size: 13px; font-weight: 500; text-align: left; color: #a9b5ae; }
+.table td { padding: 9px 8px; border-top: 1px solid rgb(255 255 255 / 10%); vertical-align: top; }
+.wide { min-width: 860px; }
+.table .num { text-align: right; }
+.table .name { overflow-wrap: anywhere; }
+.table .section { padding-top: 20px; font-size: 16px; font-weight: 600; color: inherit; }
+.mine td { background: rgb(232 179 74 / 16%); }
+.quiet { color: #a9b5ae; }
+.warn { color: #ffb4a0; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.panel button, .page button { min-height: 36px; padding: 6px 12px; border: 1px solid rgb(255 255 255 / 25%); border-radius: 6px; background: transparent; color: inherit; font: inherit; cursor: pointer; white-space: nowrap; }
+.panel button:hover, .page button:hover { background: rgb(255 255 255 / 10%); }
+.panel button:focus-visible, .page button:focus-visible, .panel .field:focus-visible, .page .field:focus-visible { outline: 2px solid #e8b34a; outline-offset: 2px; }
+.panel button.main, .page button.main { border-color: #e8b34a; background: #e8b34a; color: #1c1607; font-weight: 600; }
+.panel button:disabled, .page button:disabled { opacity: .5; cursor: default; }
+.panel .field, .page .field { box-sizing: border-box; width: 100%; min-height: 40px; margin: 6px 0 12px; padding: 8px 10px; border: 1px solid rgb(255 255 255 / 30%); border-radius: 6px; background: #0e1412; color: inherit; font: inherit; }
+.art { width: 180px; aspect-ratio: 2; border-radius: 4px; background: #d8d2c4; }

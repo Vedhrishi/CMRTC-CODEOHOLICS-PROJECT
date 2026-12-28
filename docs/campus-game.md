@@ -1,0 +1,23 @@
+# Campus game
+
+Open `/play`. Without Supabase settings it runs as a practice game saved in the browser. With them it uses real accounts, see `game-accounts.md` and `game-events.md`.
+
+- `src/game/plan.ts` holds every measurement: buildings, rooms, chores, painting walls and notice boards. Comments mark what is a guess.
+- `campus.ts` builds the campus from the plan. `kit.ts` and `materials.ts` are its parts.
+- `engine.ts` runs movement, the camera, activities, other players and drawing. `sports.ts`, `sky.ts`, `flora.ts`, `people.ts`, `walls.ts` and `sound.ts` each do one job.
+- `Game.tsx` draws the menus over the 3D view.
+- `npm run build:play` writes the practice game to `dist/play` as plain files.
+
+The game never draws more than 60 frames a second. When a computer falls behind, it steps down through `QUALITY` in `engine.ts` (sharpness, shadows, nearby trees), and it steps back up after a long smooth stretch. Phones start two steps down with half-size pictures. Everything is prepared behind the loading bar, except the campus people, who arrive a moment later.
+
+Browsers keep the files in `public/game` for a year. `next.config.mjs` puts a new version in their address whenever one of them changes.
+
+Blocks A, B and C have stairs and a lift to a gallery on every floor; the rooms up there stay shut. The lift asks which floor to go to.
+
+`stalls.ts` places the 21 clubs of `clubs.ts`: CodeOHolics has all of Block B's courtyard, and Blocks A and C hold ten each. E at a stall opens `ClubStall.tsx` with that club's events, notices and sign-ups. Everybody's place in the courtyards is a guess.
+
+F greets the closest person. Campus people answer at once; another player sees an offer and accepts it with F. The live room passes a greeting on only when both players are in it.
+
+The seating steps drop 1.92 m from the drive to the ground in six steps. Their height is a guess, since the recording is aerial.
+
+`public/game/people/moves.glb` holds the recorded movements. `people.ts` blends them by speed and places the feet on steps. The recording sets the outside colours and the college's public tour sets the interiors.
