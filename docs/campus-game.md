@@ -49,3 +49,7 @@ A 50-place stand runs along the west boundary wall by the gate, with a workshop 
 ## Levelling up
 
 Help has a second tab, "How to level up" (key U, also "level up" under campus life in the Escape menu), and new players get one-time tips. The pay shown is in `src/game/tips.ts`; `tests/tips.test.mjs` fails if it differs from the database, so change both together.
+
+## Atmosphere and the events screen
+
+`ambience.ts` draws the birds, falling leaves, fireflies, level-up and goal confetti, the light where another player appears, and the screen on the drive that shows events and notices from the news call. The screen is a game feature, not something on the real campus. `Game.tsx` shows the next two events and short lines when players arrive or leave. All of it is client only.

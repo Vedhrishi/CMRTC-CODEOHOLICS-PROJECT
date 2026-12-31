@@ -27,6 +27,7 @@ import { ShotGuide } from './shotGuide'
 import { SportNet } from './sportNet'
 import { clockText, DayNight, hourAt } from './sky'
 import { GOAL } from './tips'
+import { Ambience, EventScreen } from './ambience'
 import { HOME, stalls } from './stalls'
 import { Badminton, Basketball, Cricket, Football, shuttleCourt, type BallMsg, type SportHud } from './sports'
 import { Walls } from './walls'
@@ -59,6 +60,8 @@ export type Ui = {
   toast: string; sport: SportHud | null; job: { name: string; done: number; total: number } | null
   entering: string; panel: Panel; paint: { wall: string; name: string; color: string; size: number; strokes: number } | null
   players: number; fps: number; scale: number; locked: boolean; model: string; chat: { from: string; text: string }[]; practice: boolean; sound: boolean; looked: boolean; unread: number; asks: number; riding: boolean; live: { title: string; place: string } | null
+  /** The next events and notices, and short lines about other players. */
+  next: { id: string; title: string; when: string; now: boolean }[]; feed: { id: number; text: string }[]
 }
 export type Options = {
   signOut?: () => Promise<void>
@@ -84,7 +87,7 @@ const QUALITY = [
 ]
 
 export class Game {
-  ui: Ui = { phase: 'loading', progress: 0, me: null, place: 'Campus', clock: '', night: false, prompt: null, near: '', toast: '', entering: '', sport: null, job: null, panel: null, paint: null, players: 1, fps: 60, scale: 1, locked: false, model: 'arjun', chat: [], practice: false, sound: true, looked: false, unread: 0, asks: 0, riding: false, live: null }
+  ui: Ui = { phase: 'loading', progress: 0, me: null, place: 'Campus', clock: '', night: false, prompt: null, near: '', toast: '', entering: '', sport: null, job: null, panel: null, paint: null, players: 1, fps: 60, scale: 1, locked: false, model: 'arjun', chat: [], practice: false, sound: true, looked: false, unread: 0, asks: 0, riding: false, live: null, next: [], feed: [] }
   pos = new THREE.Vector3(0, 0, -4)
   yaw = Math.PI
   hourOverride?: number
@@ -230,6 +233,10 @@ export class Game {
     for (const w of wings) for (let f = 0; f < 5; f++) this.doorsTo(w.id, f, 0)
     this.liftDoors.frustumCulled = false; this.scene.add(this.liftDoors)
     this.leaves.frustumCulled = false; classDoors.forEach((_, k) => this.swingDoor(k, 0))
+    this.ambience = new Ambience()
+    this.screen = new EventScreen(-4.6, floorAt(-4.6, -27), -27, 0.5)
+    this.campus.boxes.push({ x0: -6.1, x1: -3.1, y0: 0, y1: 4.4, z0: -27.8, z1: -26.2 })
+    this.scene.add(this.ambience.group, this.screen.group)
     this.scene.add(this.markWall.group, this.leaves, leakingTap(this.mats), this.campus.group, this.nights.group, this.walls.group, this.jobMarks, this.flags)
     this.day = new DayNight(this.renderer, this.scene, this.mats, this.campus.lamps, this.lite ? 2 : 5)
     this.set({ progress: 0.25 })
@@ -395,6 +402,19 @@ export class Game {
     }
     this.notices([])
   }
+  private ambience!: Ambience
+  private screen!: EventScreen
+  private feedId = 0
+  private told_ = new Map<string, number>()
+  /** Adds one line about another player. It leaves by itself. */
+  private note_(text: string) {
+    const now = performance.now()
+    if (now - (this.told_.get(text) ?? -60000) < 45000) return
+    this.told_.set(text, now)
+    const id = ++this.feedId
+    this.set({ feed: [...this.ui.feed, { id, text }].slice(-3) })
+    setTimeout(() => { if (!this.dead) this.set({ feed: this.ui.feed.filter((f) => f.id !== id) }) }, 6000)
+  }
   private newsAt = 0
   private requests?: number
   private blocked = new Set<string>()
@@ -405,6 +425,9 @@ export class Game {
     try {
       const n = await this.opt.news(), when = (t: number) => new Date(t).toLocaleString('en-IN', { weekday: 'short', hour: 'numeric', minute: '2-digit' })
       this.blocked = new Set(n.blocked); this.voice?.block(n.blocked)
+      const at = Date.now() + this.offset, soon = n.board.filter((b) => b.ends > at).map((b) => ({ id: b.id, title: b.title, by: b.by, when: b.kind === 'event' ? (b.starts <= at ? 'On now' : when(b.starts)) : 'Notice', now: b.kind === 'event' && b.starts <= at }))
+      this.screen.show(soon)
+      this.set({ next: soon.slice(0, 2).map(({ id, title, when, now }) => ({ id, title, when, now })) })
       this.notices(n.board.map((b) => ({ title: b.title, by: b.by, when: b.kind === 'event' ? when(b.starts) : undefined })))
       this.venues = n.live.filter((l) => l.setting !== 'college' && Number.isFinite(l.x) && Number.isFinite(l.z)).map((l) => ({ x: l.x!, z: l.z!, title: l.title, place: places.find((p) => p.id === l.place)?.name ?? 'the gate' }))
       // Said once for each new request, and not for those that were waiting before the player came in
@@ -637,7 +660,7 @@ export class Game {
   private take(me: Player) {
     this.offset = me.serverTime - Date.now()
     const old = this.ui.me
-    if (old && me.level > old.level) { const opened = places.filter((p) => p.level > old.level && p.level <= me.level).map((p) => p.name.toLowerCase()); this.say(`Level ${me.level}${opened.length ? `. The ${opened.join(' and ')} ${opened.length > 1 ? 'are' : 'is'} open to you` : ''}${old.level < 2 && me.level >= 2 ? '. You can now design your own cycle at the workshop by the gate' : ''}`, 6000) }
+    if (old && me.level > old.level) { this.ambience?.celebrate(this.pos); const opened = places.filter((p) => p.level > old.level && p.level <= me.level).map((p) => p.name.toLowerCase()); this.say(`Level ${me.level}${opened.length ? `. The ${opened.join(' and ')} ${opened.length > 1 ? 'are' : 'is'} open to you` : ''}${old.level < 2 && me.level >= 2 ? '. You can now design your own cycle at the workshop by the gate' : ''}`, 6000) }
     const out = me.status === 'kicked' || me.status === 'banned' || me.status === 'pending'
     if (out && this.live) { this.voice?.stop(); this.voice = undefined; this.live.leave(); this.live = undefined; this.meet([]) }
     if (out) { this.riding?.drop(); document.exitPointerLock?.(); this.water?.dispose(); this.water = undefined }
@@ -681,10 +704,11 @@ export class Game {
       void this.people.make(modelOf(p.character), slot.peer.character as Look).then((person) => {
         if (this.peers.get(p.id) !== slot) return
         slot.pos = new THREE.Vector3(p.x, p.y, p.z); slot.yaw = p.yaw; slot.phase = 0; slot.tag = tag(String(p.name).slice(0, 24))
+        this.note_(`${String(p.name).slice(0, 24)} is on campus`); this.ambience.arrive(slot.pos)
         person.root.add(slot.tag); person.root.position.copy(slot.pos); this.scene.add(person.root); slot.person = person
       })
     }
-    for (const [id, o] of this.peers) if (!seen.has(id)) { this.riding.gone(id); o.person?.dispose(); o.bar?.removeFromParent(); this.peers.delete(id) }
+    for (const [id, o] of this.peers) if (!seen.has(id)) { if (o.person) this.note_(`${String(o.peer.name).slice(0, 24)} left the campus`); this.riding.gone(id); o.person?.dispose(); o.bar?.removeFromParent(); this.peers.delete(id) }
     this.set({ players: this.peers.size + 1 })
   }
   private hear(e: LiveEvent & { from?: string }) {
@@ -1209,7 +1233,7 @@ export class Game {
     try {
       await this.pulse()
       this.take(await this.sure(() => this.opt.backend.scoreGoal()))
-      this.say(`Goal! ${GOAL.tokens} tokens and ${GOAL.points} points`)
+      this.ambience.celebrate(this.pos); this.say(`Goal! ${GOAL.tokens} tokens and ${GOAL.points} points`)
     } catch (e) { this.say((e as Error).message) }
   }
   async buy(id: Food) {
@@ -1354,6 +1378,8 @@ export class Game {
     const late = sinceMidnight(this.now()), soon = late > -9 && late < 0
     if (soon && !this.told && phase === 'play') this.say('Midnight crackers are about to start. Look up over the ground.', 7000)
     this.told = soon
+    this.ambience.update(dt, wind.value, phase === 'play' ? this.pos : focus, this.day.night, !room)
+    this.screen.update(wind.value)
     this.camera.updateMatrixWorld()
     this.frustum.setFromProjectionMatrix(this.whole.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse))
     this.flora.update(focus, QUALITY[this.tier].reach, this.frustum)
@@ -1850,7 +1876,10 @@ const SPOKEN = ['akriti', 'luminous', 'the-lexis', 'innovative']
 function tag(name: string) {
   const c = document.createElement('canvas'); c.width = 384; c.height = 72
   const g = c.getContext('2d')!
-  g.font = '600 38px Barlow, Arial, sans-serif'; g.textAlign = 'center'; g.lineWidth = 7; g.strokeStyle = 'rgba(0,0,0,.65)'; g.strokeText(name, 192, 48); g.fillStyle = '#fff'; g.fillText(name, 192, 48)
+  g.font = '600 38px Barlow, Arial, sans-serif'; g.textAlign = 'center'
+  const wide = Math.min(372, g.measureText(name).width + 52)
+  g.fillStyle = 'rgba(14,20,26,.6)'; g.beginPath(); g.roundRect(192 - wide / 2, 8, wide, 56, 28); g.fill()
+  g.fillStyle = '#6fdc8c'; g.beginPath(); g.arc(192 - wide / 2 + 16, 36, 6, 0, 7); g.fill(); g.lineWidth = 7; g.strokeStyle = 'rgba(0,0,0,.65)'; g.strokeText(name, 192, 48); g.fillStyle = '#fff'; g.fillText(name, 192, 48)
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthWrite: false }))
   s.scale.set(1.5, 0.28, 1); s.position.y = 2.02
