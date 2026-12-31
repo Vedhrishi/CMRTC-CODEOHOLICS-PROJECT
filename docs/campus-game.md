@@ -61,3 +61,7 @@ Walls, roofs and paving carry weathering from one shader in `materials.ts`. Land
 ## Built-in graphics
 
 `gpu.ts` picks the light profile for Intel built-in graphics and software drawing; Options, graphics, in the Escape menu overrides it (auto, light, full) and reloads. Light caps the pixel ratio at 1, starts one quality step down, redraws shadows every fourth frame over a smaller area, shortens people and tree shadows and leaves out bushes beyond 75 m.
+
+## Far trees as pictures
+
+`public/game/tex/trees-far.webp` holds three 512 px pictures rendered from scanned Poly Haven trees. Big trees beyond the shadows, and the groves outside the walls, are two crossed planes showing one of them (`crossed` and `billboard` in `src/game/flora.ts`). Without the file the game falls back to the far tree models.

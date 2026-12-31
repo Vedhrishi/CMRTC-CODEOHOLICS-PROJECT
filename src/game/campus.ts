@@ -661,6 +661,9 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
     for (let q = 0; q < 90; q++) {
       const x = 74 + rnd() * 90, z = -100 - rnd() * 190, w = 8 + rnd() * 6, d = 8 + rnd() * 6, h = 3.4 * (1 + Math.floor(rnd() * 3)), mat = hue[Math.floor(rnd() * hue.length)]
       k.box(mat, x, x + w, 0, h, z, z + d); k.box('white', x - 0.2, x + w + 0.2, h, h + 0.7, z - 0.2, z + d + 0.2)
+      // Balconies towards the college and a stair room on the roof break up the plain blocks
+      for (let y = 3.4; y < h; y += 3.4) { k.box('white', x - 0.9, x, y - 0.12, y, z + 1, z + d - 1); k.box('frame', x - 0.9, x - 0.86, y + 0.85, y + 0.93, z + 1, z + d - 1) }
+      if (q % 3) k.box(mat, x + w - 3, x + w - 0.4, h, h + 2.4, z + d - 3.2, z + d - 0.4)
       // A water tank on most roofs, as on the houses around the college
       if (q % 4) k.box('charcoal', x + 1, x + 2.8, h + 0.7, h + 2.2, z + 1, z + 2.8)
       for (let y = 1; y < h; y += 3.4) for (let v = z + 1.5; v < z + d - 1; v += 3) k.box(rnd() < 0.35 ? 'litglass' : 'glass', x - 0.03, x, y, y + 1.2, v, v + 1.2)
