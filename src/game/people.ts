@@ -38,12 +38,12 @@ export class People {
           s.frustumCulled = false
           const mat = s.material as THREE.MeshStandardMaterial
           if (mat.map) mat.map.anisotropy = 4
-          mat.envMapIntensity = 0.8
-          // Hair textures are white where they are clear, so shade thin strands back towards the hair
-          if (mat.name === 'opacity') {
-            mat.alphaTest = 0.5
-            mat.onBeforeCompile = (h) => { h.fragmentShader = h.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb *= mix(.12, 1., smoothstep(.55, 1., diffuseColor.a)); diffuseColor.rgb = min(diffuseColor.rgb, vec3(.5, .4, .3));') }
-          }
+          mat.envMapIntensity = 0.65
+          // Skin and cloth are matte. A lower roughness made them look like moulded plastic
+          mat.roughness = Math.max(mat.roughness, 0.82)
+          // The loose hair cards showed as white flecks and stiff spikes. The hair painted on the
+          // head itself is complete and looks more natural, so the cards are not drawn
+          if (mat.name === 'opacity') mat.visible = false
         })
         return g.scene
       })))

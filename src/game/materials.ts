@@ -85,6 +85,26 @@ export function makeMaterials(base: string, loader: THREE.TextureLoader) {
   surface('rust', 'rust', 0xffffff, 2)
   surface('grass', 'grass', 0xb9d48c, 2.2)
   surface('soil', 'earth', 0x9a6a4c, 2)
+  // Sun and rain leave marks: blotches, streaks running down walls and splash dirt at the foot.
+  // Paving gets uneven patches so its tile does not visibly repeat.
+  const weather = (shader: THREE.WebGLProgramParametersWithUniforms) => {
+    shader.vertexShader = 'varying vec3 wornAt; varying vec3 wornFace;\n' + shader.vertexShader.replace(
+      '#include <project_vertex>', '#include <project_vertex>\n wornAt = (modelMatrix * vec4(transformed, 1.)).xyz; wornFace = mat3(modelMatrix) * normal;')
+    shader.fragmentShader = `varying vec3 wornAt; varying vec3 wornFace;
+      float wh(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+      float wn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(wh(i), wh(i+vec2(1,0)), f.x), mix(wh(i+vec2(0,1)), wh(i+vec2(1,1)), f.x), f.y); }
+      ` + shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      {
+        float wall = 1. - smoothstep(.3, .7, abs(normalize(wornFace).y));
+        vec2 side = vec2(wornAt.x + wornAt.z, wornAt.y);
+        float blotch = wn(mix(wornAt.xz * .22, side * .35, wall)) * .65 + wn(mix(wornAt.xz * 1.1, side * 1.4, wall)) * .35;
+        float streak = smoothstep(.52, .9, wn(vec2(side.x * 2.6, side.y * .16))) * wn(side * vec2(.3, .45) + 7.);
+        float foot = (1. - smoothstep(-.1, 1.3, wornAt.y)) * (.5 + .5 * wn(side * 2.2));
+        diffuseColor.rgb *= mix(.86, 1.06, blotch);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.62, .6, .55), wall * clamp(streak * .75 + foot * .6, 0., 1.));
+      }`)
+  }
+  for (const name of ['white', 'ivory', 'pale', 'grey', 'blue', 'steelblue', 'teal', 'cream', 'redbrown', 'boundary', 'drive', 'concrete', 'roof', 'redroof']) m[name].onBeforeCompile = weather
   // Inside
   surface('peach', 'plaster', 0xffd9ae, 3)
   surface('dado', 'plaster', 0x6fa6cc, 3)

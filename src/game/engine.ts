@@ -285,7 +285,7 @@ export class Game {
   private warmed = new WeakSet<THREE.Texture>()
   private terrain(tl: THREE.TextureLoader) {
     const t = (n: string, srgb: boolean) => { const x = tl.load(`${this.opt.base}tex/${n}.webp`); x.wrapS = x.wrapT = THREE.RepeatWrapping; x.anisotropy = 8; if (srgb) x.colorSpace = THREE.SRGBColorSpace; return x }
-    const m = new THREE.MeshStandardMaterial({ map: t('earth_d', true), normalMap: t('earth_n', false), roughness: 0.96, color: 0xf6e6cf }), grass = { value: t('grass_d', true) }
+    const m = new THREE.MeshStandardMaterial({ map: t('earth_d', true), normalMap: t('earth_n', false), roughness: 0.96, color: 0xe4d8c6 }), grass = { value: t('grass_d', true) }
     m.onBeforeCompile = (s) => {
       s.uniforms.grassMap = grass
       s.vertexShader = 'attribute float green; varying float vGreen; varying vec2 vAt;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vGreen = green; vAt = position.xz;')
@@ -295,11 +295,14 @@ export class Game {
         ` + s.fragmentShader.replace('#include <map_fragment>', `
           vec3 e1 = texture2D(map, vMapUv).rgb, e2 = texture2D(map, vMapUv * .137 + .31).rgb;
           vec3 earth = mix(e1, e2, .45) * mix(.82, 1.12, gn(vAt * .09)) ;
-          earth = mix(earth, vec3(dot(earth, vec3(.33))) * vec3(1.18, 1., .86), .28);
+          earth = mix(earth, vec3(dot(earth, vec3(.33))) * vec3(1.12, 1., .9), .45);
           vec3 g1 = texture2D(grassMap, vMapUv * 1.3).rgb * vec3(1.15, 1.45, .8) * mix(.8, 1.25, gn(vAt * .23 + 9.));
           float patchy = gn(vAt * .55) * .5 + gn(vAt * 1.9) * .3 + gn(vAt * 6.) * .2;
           float k = smoothstep(.5, .72, vGreen * .75 + patchy * .55);
-          diffuseColor.rgb *= mix(earth, g1, k);`)
+          // Beyond the walls the land is patched with scrub and grass, not bare sand
+          float away = 1. - step(-172., vAt.x) * step(vAt.x, 70.) * step(-240., vAt.y) * step(vAt.y, 56.);
+          float scrub = smoothstep(.36, .62, gn(vAt * .028) * .6 + gn(vAt * .11 + 4.) * .28 + gn(vAt * .9) * .12) * away;
+          diffuseColor.rgb *= mix(mix(earth, g1, k), vec3(.075, .105, .038) * (.6 + .8 * gn(vAt * .6)), scrub * .9);`)
     }
     return m
   }

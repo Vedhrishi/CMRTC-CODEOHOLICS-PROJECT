@@ -655,12 +655,14 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
     k.box('cream', a0, a1, 0, 3.6, b0, b1, true); k.gable('redroof', 'cream', a0 - 0.8, a1 + 0.8, b0 - 0.6, b1 + 0.6, 3.6, 2, 'z')
     for (let z = b0 + 3; z < b1; z += 4.5) window('z', a1 + 0.17, 1, z, 1, 1.6, 1.3, { surround: 'white' })
     // Low houses to the south-west, warehouses to the west
-    const hue = ['cream', 'pale', 'white', 'grey', 'grey', 'steelblue']
+    const hue = ['cream', 'pale', 'white', 'cream', 'grey', 'steelblue', 'peach', 'pale']
     let seed = 7
     const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
     for (let q = 0; q < 90; q++) {
       const x = 74 + rnd() * 90, z = -100 - rnd() * 190, w = 8 + rnd() * 6, d = 8 + rnd() * 6, h = 3.4 * (1 + Math.floor(rnd() * 3)), mat = hue[Math.floor(rnd() * hue.length)]
       k.box(mat, x, x + w, 0, h, z, z + d); k.box('white', x - 0.2, x + w + 0.2, h, h + 0.7, z - 0.2, z + d + 0.2)
+      // A water tank on most roofs, as on the houses around the college
+      if (q % 4) k.box('charcoal', x + 1, x + 2.8, h + 0.7, h + 2.2, z + 1, z + 2.8)
       for (let y = 1; y < h; y += 3.4) for (let v = z + 1.5; v < z + d - 1; v += 3) k.box(rnd() < 0.35 ? 'litglass' : 'glass', x - 0.03, x, y, y + 1.2, v, v + 1.2)
     }
     for (const [x, z, w, d] of [[95, -60, 50, 70], [150, -30, 40, 60], [110, 40, 60, 40]]) { k.box('grey', x, x + w, 0, 8, z, z + d); k.gable('roof', 'grey', x - 1, x + w + 1, z - 1, z + d + 1, 8, 3, 'z') }

@@ -53,3 +53,7 @@ Help has a second tab, "How to level up" (key U, also "level up" under campus li
 ## Atmosphere and the events screen
 
 `ambience.ts` draws the birds, falling leaves, fireflies, level-up and goal confetti, the light where another player appears, and the screen on the drive that shows events and notices from the news call. The screen is a game feature, not something on the real campus. `Game.tsx` shows the next two events and short lines when players arrive or leave. All of it is client only.
+
+## Realism pass, 31 December
+
+Walls, roofs and paving carry weathering from one shader in `materials.ts`. Land beyond the walls has scrub in the terrain shader and distant tree groups (`wild` in `flora.ts`, drawn flat and never walked up to). Plants each take their own shade of green. Character hair cards are not drawn because they showed as white flecks. Triangles peak at 1.61M of the 1.66M budget.

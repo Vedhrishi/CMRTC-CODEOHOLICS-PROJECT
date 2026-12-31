@@ -13,12 +13,17 @@ const sway = (mat: THREE.Material, amount: number, solid = false) => {
     s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;')
     if (solid) s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb /= max(diffuseColor.a, .12); diffuseColor.a = min(1., diffuseColor.a * 1.2);')
     s.uniforms.wind = wind
+    // No two plants are the same green: each takes its own shade from where it stands
+    s.vertexShader = 'varying float leafShade;\n' + s.vertexShader
+    s.fragmentShader = 'varying float leafShade;\n' + s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      diffuseColor.rgb *= mix(vec3(.74, .82, .7), vec3(1.2, 1.12, .86), leafShade);`)
     s.vertexShader = 'uniform float wind;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       #ifdef USE_INSTANCING
         vec3 root = instanceMatrix[3].xyz;
       #else
         vec3 root = vec3(0.);
       #endif
+      leafShade = fract(sin(dot(root.xz, vec2(12.9898, 78.233))) * 43758.5453);
       float g = max(position.y, 0.) * ${amount.toFixed(4)};
       transformed.x += sin(wind * 1.3 + root.x * .4 + position.y * .6 + position.z) * g;
       transformed.z += cos(wind * 1.05 + root.z * .4 + position.x * .8) * g;`)
@@ -95,6 +100,48 @@ export class Flora {
     kinds.forEach((kind, q) => this.add(kind, parts[q * 2], parts[q * 2 + 1]))
     this.add('palm', palmParts, palmParts)
     this.grass()
+    this.wild()
+  }
+  /** Trees and scrub far outside the walls: three flat leaf pictures each, never walked up to. */
+  private wild() {
+    const t = canvasTexture(128, 128, (c) => {
+      for (let k = 0; k < 520; k++) {
+        const a = Math.random() * 7, r = Math.sqrt(Math.random()) * 56
+        c.fillStyle = ['#31491f', '#3f5a27', '#4c6a2c', '#5b7733', '#2b3f1d'][k % 5]
+        c.beginPath(); c.ellipse(64 + Math.cos(a) * r, 62 + Math.sin(a) * r * 0.86, 6, 3.4, a, 0, 7); c.fill()
+      }
+    })
+    const flat = new THREE.PlaneGeometry(1, 1), pos: number[] = [], nor: number[] = [], uv: number[] = [], idx: number[] = []
+    for (const g of [flat.clone(), flat.clone().rotateY(Math.PI / 2), flat.clone().rotateX(-Math.PI / 2)]) {
+      const s = pos.length / 3
+      pos.push(...Array.from(g.attributes.position.array)); uv.push(...Array.from(g.attributes.uv.array))
+      for (let k = 0; k < 4; k++) nor.push(0, 1, 0)
+      idx.push(...Array.from(g.index!.array, (v) => v + s))
+    }
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx)
+    const mat = new THREE.MeshLambertMaterial({ map: t, color: 0x9ca88a, alphaTest: 0.5, side: THREE.DoubleSide })
+    let seed = 97
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
+    // Clear of the campus, the road outside the gate, the houses and the warehouses
+    const taken = (x: number, z: number) => (x > -180 && x < 78 && z > -250 && z < 62) || (z > 36 && z < 58) || (x > 70 && x < 184 && z > -312 && z < -94) || (x > 90 && x < 215 && z > -66 && z < 104)
+    const o = new THREE.Object3D()
+    // In eight slices round the campus, so those behind the camera are not drawn
+    for (let slice = 0; slice < 8; slice++) {
+      const m = new THREE.InstancedMesh(g, mat, 220)
+      let n = 0
+      for (let grove = 0; grove < 90 && n < 220; grove++) {
+        const a = ((slice + rnd()) / 8) * Math.PI * 2, r = 1 + rnd() * rnd() * 1.6
+        const cx = -51 + Math.cos(a) * 160 * r, cz = -110 + Math.sin(a) * 180 * r
+        for (let k = 0; k < 3 + Math.floor(rnd() * 7) && n < 220; k++) {
+          const x = cx + (rnd() - 0.5) * 18, z = cz + (rnd() - 0.5) * 18, size = 2.6 + rnd() * 4.4
+          if (taken(x, z)) continue
+          o.position.set(x, heightAt(x, z) + size * 0.38, z); o.rotation.y = rnd() * 6; o.scale.set(size * 1.15, size, size * 1.15); o.updateMatrix()
+          m.setMatrixAt(n++, o.matrix)
+        }
+      }
+      m.count = n; m.computeBoundingSphere(); this.group.add(m)
+    }
   }
   private add(kind: Spot['kind'], near: Part[], far: Part[]) {
     const spots = this.trees.filter((t) => t.kind === kind)
