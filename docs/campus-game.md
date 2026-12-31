@@ -57,3 +57,7 @@ Help has a second tab, "How to level up" (key U, also "level up" under campus li
 ## Realism pass, 31 December
 
 Walls, roofs and paving carry weathering from one shader in `materials.ts`. Land beyond the walls has scrub in the terrain shader and distant tree groups (`wild` in `flora.ts`, drawn flat and never walked up to). Plants each take their own shade of green. Character hair cards are not drawn because they showed as white flecks. Triangles peak at 1.61M of the 1.66M budget.
+
+## Built-in graphics
+
+`gpu.ts` picks the light profile for Intel built-in graphics and software drawing; Options, graphics, in the Escape menu overrides it (auto, light, full) and reloads. Light caps the pixel ratio at 1, starts one quality step down, redraws shadows every fourth frame over a smaller area, shortens people and tree shadows and leaves out bushes beyond 75 m.

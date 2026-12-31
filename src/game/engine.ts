@@ -28,6 +28,7 @@ import { SportNet } from './sportNet'
 import { clockText, DayNight, hourAt } from './sky'
 import { GOAL } from './tips'
 import { Ambience, EventScreen } from './ambience'
+import { chooseGraphics, chosenGraphics, weakGpu, type Graphics } from './gpu'
 import { HOME, stalls } from './stalls'
 import { Badminton, Basketball, Cricket, Football, shuttleCourt, type BallMsg, type SportHud } from './sports'
 import { Walls } from './walls'
@@ -182,7 +183,10 @@ export class Game {
   private slow = 16.7
   /** Phones and tablets start with lighter graphics. */
   lite = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
-  private tier = this.lite ? 2 : 0
+  /** The player's graphics choice, and whether the light profile is in use. */
+  readonly graphics = chosenGraphics()
+  readonly light = this.graphics === 'light' || (this.graphics === 'auto' && weakGpu())
+  private tier = this.lite ? 2 : this.light ? 1 : 0
   private late = 0
   private counted = 0
   private span = 0
@@ -238,9 +242,9 @@ export class Game {
     this.campus.boxes.push({ x0: -6.1, x1: -3.1, y0: 0, y1: 4.4, z0: -27.8, z1: -26.2 })
     this.scene.add(this.ambience.group, this.screen.group)
     this.scene.add(this.markWall.group, this.leaves, leakingTap(this.mats), this.campus.group, this.nights.group, this.walls.group, this.jobMarks, this.flags)
-    this.day = new DayNight(this.renderer, this.scene, this.mats, this.campus.lamps, this.lite ? 2 : 5)
+    this.day = new DayNight(this.renderer, this.scene, this.mats, this.campus.lamps, this.lite || this.light ? 2 : 5, this.light ? 45 : 70)
     this.set({ progress: 0.25 })
-    this.flora = new Flora(this.campus.trees)
+    this.flora = new Flora(this.campus.trees, this.light)
     this.scene.add(this.flora.group)
     this.gear()
     let done = 0
@@ -1296,7 +1300,7 @@ export class Game {
   private size() {
     this.resized = false
     const w = this.host.clientWidth || innerWidth, h = this.host.clientHeight || innerHeight
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5) * QUALITY[this.tier].scale)
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, this.light ? 1 : 1.5) * QUALITY[this.tier].scale)
     this.renderer.setSize(w, h)
     this.camera.aspect = w / h; this.camera.fov = w < h ? 68 : 55; this.camera.updateProjectionMatrix()
   }
@@ -1326,7 +1330,14 @@ export class Game {
       this.good = 0
       this.tune(this.tier + (share > 0.7 ? 2 : 1))
     } else if (share > 0.05) this.good = Math.min(this.good, 4)
-    else if (++this.good > this.patience && this.tier > (this.lite ? 1 : 0)) { this.good = 0; this.tune(this.tier - 1) }
+    else if (++this.good > this.patience && this.tier > (this.lite || this.light ? 1 : 0)) { this.good = 0; this.tune(this.tier - 1) }
+  }
+  /** Frames between redraws of the sun's shadows. */
+  private get shade() { return this.light ? Math.max(4, QUALITY[this.tier].shade) : QUALITY[this.tier].shade }
+  /** Saves, remembers the choice and reloads, because the trees and shadows are set up when drawing starts. */
+  setGraphics(next: Graphics) {
+    chooseGraphics(next)
+    void this.save().catch(() => {}).then(() => location.reload())
   }
   private tune(tier: number) {
     this.tier = Math.min(QUALITY.length - 1, tier); this.ui.scale = QUALITY[this.tier].scale
@@ -1352,7 +1363,7 @@ export class Game {
       this.sound.frame(dt, true, 0); this.send(now)
       if (this.resized && draw) this.size()
       if (now > this.uiDue) { this.uiDue = now + 500; this.set({ fps: Math.min(60, Math.round(1000 / this.slow)), ...(now > this.toastUntil ? { toast: '' } : {}) }) }
-      return this.water.step(dt, now, draw, this.frame % QUALITY[this.tier].shade === 0)
+      return this.water.step(dt, now, draw, this.frame % this.shade === 0)
     }
     wind.value += dt
     if (phase === 'play') this.move(dt)
@@ -1387,7 +1398,7 @@ export class Game {
     this.frustum.setFromProjectionMatrix(this.whole.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse))
     this.flora.update(focus, QUALITY[this.tier].reach, this.frustum)
     for (const i of this.campus.interiors) { const see = inside(i.rect, this.camera.position.x, this.camera.position.z, 34) && this.camera.position.y > i.above && !(i.zone === 'library' && this.upstairs); for (const m of i.mesh) m.visible = see }
-    this.renderer.shadowMap.needsUpdate = this.frame % QUALITY[this.tier].shade === 0
+    this.renderer.shadowMap.needsUpdate = this.frame % this.shade === 0
     if (phase === 'play') {
       this.sound.frame(dt, room, this.day.night); if (!this.floor) this.water?.leak(this.pos, now)
       if (now > this.newsAt) void this.readNews()
@@ -1425,7 +1436,7 @@ export class Game {
     const eye = this.camera.position, sort = (p: Person) => {
       const at = p.root.position, far = at.distanceToSquared(eye)
       this.ball.center.set(at.x, at.y + 0.9, at.z)
-      const shade = far < QUALITY[this.tier].people ** 2
+      const shade = far < (this.light ? Math.min(12, QUALITY[this.tier].people) : QUALITY[this.tier].people) ** 2
       let seen = far < 144 || this.frustum.intersectsSphere(this.ball)
       if (!seen && shade && this.day.sun.intensity > 0.01) {
         // A character outside the frame can still cast a long shadow into the picture at dawn.

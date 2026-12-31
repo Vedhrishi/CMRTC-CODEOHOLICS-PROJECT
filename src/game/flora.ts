@@ -76,7 +76,8 @@ export class Flora {
   group = new THREE.Group()
   private sets: { spots: Spot[]; at: THREE.Matrix4[]; round: THREE.Sphere[]; group: number[]; seen: boolean[]; meshes: THREE.InstancedMesh[][] }[] = []
   private last = new THREE.Vector3(1e6, 0, 0)
-  constructor(private trees: Spot[]) {}
+  /** light draws fewer shadows and drops far bushes, for built-in graphics. */
+  constructor(private trees: Spot[], private light = false) {}
   async load(loader: GLTFLoader, base: string) {
     const read = async (name: string): Promise<Part[]> => {
       const g = await loader.loadAsync(`${base}props/${name}.glb`), out: Part[] = []
@@ -198,7 +199,9 @@ export class Flora {
       let changed = moved
       if (moved) s.spots.forEach((t, k) => {
         const d = (t.x - focus.x) ** 2 + (t.z - focus.z) ** 2
-        s.group[k] = !s.meshes[1].length || (!t.light && d < reach * reach * (t.kind === 'bush' ? 0.3 : 1)) ? 0 : s.meshes[2].length && d > SHADED * SHADED ? 2 : 1
+        const shaded = this.light ? 50 : SHADED
+        if (this.light && t.kind === 'bush' && d > 75 * 75) { s.group[k] = 3; return }
+        s.group[k] = !s.meshes[1].length || (!t.light && d < reach * reach * (t.kind === 'bush' ? 0.3 : 1)) ? 0 : s.meshes[2].length && d > shaded * shaded ? 2 : 1
       })
       for (let k = 0; k < s.spots.length; k++) { const v = !view || view.intersectsSphere(s.round[k]); if (v !== s.seen[k]) { s.seen[k] = v; changed = true } }
       if (!changed) continue
