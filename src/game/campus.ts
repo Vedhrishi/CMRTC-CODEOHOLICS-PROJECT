@@ -47,6 +47,19 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
   }
   const room = (x: number, y: number, z: number, power = 14, color = 0xfff1dc) => lamps.push({ x, y: y - 0.7, z, color, power: power * 0.75, always: true })
 
+  /** A soft shadow on a wall, darkest along its top edge. */
+  const shade = (axis: Axis, c: number, out: number, a0: number, a1: number, y0: number, y1: number) => {
+    const [p, q] = (axis === 'z') === out > 0 ? [a1, a0] : [a0, a1]
+    const pt = (a: number, y: number) => axis === 'x' ? [a, y, c] : [c, y, a]
+    k.quad('shade', pt(p, y0), pt(q, y0), pt(q, y1), pt(p, y1), [[0, 0], [1, 0], [1, 1], [0, 1]])
+  }
+  /** Shade on the paving along a wall, darkest against it. out points away from the wall. */
+  const footing = (axis: Axis, c: number, out: number, a0: number, a1: number, reach = 1.1) => {
+    const [p, q] = (axis === 'x') === out > 0 ? [a0, a1] : [a1, a0]
+    const pt = (a: number, d: number) => axis === 'x' ? [a, 0.025, c + out * d] : [c + out * d, 0.025, a]
+    k.quad('shade', pt(p, reach), pt(q, reach), pt(q, 0), pt(p, 0), [[0, 0], [1, 0], [1, 1], [0, 1]])
+  }
+
   /** One recessed window. out is the direction the wall faces, c the wall's outer plane. */
   let count = 0
   const window = (axis: Axis, c: number, out: number, a: number, y: number, w: number, h: number, o: { glass?: string; surround?: string; ledge?: boolean; bars?: number; driveFacing?: boolean } = {}) => {
@@ -73,6 +86,9 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
     } else {
       k.slab(axis, g, a0, a1, y, y1, at, at - out * 0.02)
     }
+    // The head of the opening shades the top of the glass, and a sill or frame shades the wall under it
+    if (g !== 'clear') shade(axis, at + out * 0.012, out, a0, a1, y1 - h * 0.3, y1)
+    if (o.surround) shade(axis, c + out * 0.006, out, a0 - 0.14, a1 + 0.14, y - 0.55, y - 0.14)
     const bar = (p: number, q: number, r: number, s: number) => k.slab(axis, 'frame', p, q, r, s, at, at + out * 0.05)
     bar(a0, a0 + 0.06, y, y1); bar(a1 - 0.06, a1, y, y1); bar(a0, a1, y, y + 0.06); bar(a0, a1, y1 - 0.06, y1); bar(a0, a1, y + h * 0.66, y + h * 0.66 + 0.05)
     for (let q = 1; q < (o.bars ?? 3); q++) { const p = a0 + (w * q) / (o.bars ?? 3); bar(p - 0.025, p + 0.025, y, y1) }
@@ -679,6 +695,25 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
     for (let z = 8; z < 38; z += 2.4) for (const x of [-9.4, 0, 9.4]) trees.push({ kind: 'bush', x, z, s: 0.75, r: z + x })
   }
 
+  // ------------------------------------------------------------------ Where walls meet the ground
+  k.zone = 'ground'
+  // A wall two blocks share has rooms on both sides, not paving
+  const joined = (z: number) => wings.filter(({ rect }) => Math.abs(rect[2] - z) < 0.5 || Math.abs(rect[3] - z) < 0.5).length > 1
+  for (const { rect: [x0, x1, z0, z1] } of wings) {
+    footing('z', x0, -1, z0, z1); footing('z', x1, 1, z0, z1)
+    if (!joined(z0)) footing('x', z0, -1, x0, x1)
+    if (!joined(z1)) footing('x', z1, 1, x0, x1)
+  }
+  for (const rect of [library, gym, canteen, hostel, shed]) {
+    // The library and gym walls stand behind the terrace their plan rectangles include
+    const [x0, x1, z0] = rect, z1 = rect === library ? frontD : rect === gym ? frontK : rect[3]
+    footing('z', x0, -1, z0, z1); footing('z', x1, 1, z0, z1); footing('x', z0, -1, x0, x1)
+    // The canteen's front stands open
+    if (rect !== canteen) footing('x', z1, 1, x0, x1)
+  }
+  for (const [a, b] of [[edge[0], -163], [-154, -7.4], [7.4, edge[1]]]) footing('x', -0.15, -1, a, b, 0.9)
+  footing('z', edge[0] + 0.15, 1, edge[2], 0, 0.9); footing('z', edge[1] - 0.15, -1, edge[2], 0, 0.9)
+
   // ------------------------------------------------------------------ Planting
   let seed = 41
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
@@ -715,7 +750,12 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
   k.zone = 'ground'
   const group = new THREE.Group()
   const decal = (x: number, z: number, w: number, l: number, draw: (c: CanvasRenderingContext2D, px: (v: number) => number) => void, rough = 0.85) => {
-    const s = Math.min(48, 1536 / Math.max(w, l)), map = canvasTexture(Math.round(w * s), Math.round(l * s), (c) => { c.lineWidth = 0.07 * s; c.strokeStyle = '#f4f3ee'; draw(c, (v) => v * s) })
+    const s = Math.min(48, 1536 / Math.max(w, l)), map = canvasTexture(Math.round(w * s), Math.round(l * s), (c, cw, ch) => {
+      c.lineWidth = 0.07 * s; c.strokeStyle = '#f4f3ee'; draw(c, (v) => v * s)
+      // Grit in the surface, only where something was painted
+      c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'source-atop'
+      for (let q = (cw * ch) / 22; q > 0; q--) { c.fillStyle = q % 2 ? 'rgba(20,16,12,.08)' : 'rgba(255,248,232,.07)'; c.fillRect(Math.random() * cw, Math.random() * ch, 2, 2) }
+    })
     const p = new THREE.Mesh(new THREE.PlaneGeometry(w, l), new THREE.MeshStandardMaterial({ map, transparent: true, roughness: rough, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, depthWrite: false }))
     p.rotation.x = -Math.PI / 2; p.position.set(x, heightAt(x, z) + 0.02, z); p.receiveShadow = true; group.add(p)
   }

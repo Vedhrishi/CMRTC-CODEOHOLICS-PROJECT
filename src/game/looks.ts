@@ -63,6 +63,59 @@ const FACE = `
   diffuseColor.rgb = mix(mix(c0, dye(c0, tint[0], usual.x), pa.r * worn.x), flesh(c0), pa.g * (1. - pa.r) * worn.w);`
 const LOCKS = '\n  diffuseColor.rgb = mix(diffuseColor.rgb, dye(diffuseColor.rgb, tint[0], usual.x), worn.x);'
 
+/** Where the eyeball sits on each head texture: centre across, centre down and radius. */
+const EYES = { usual: [0.265, 0.93, 0.085], kabir: [0.185, 0.715, 0.085] }
+
+/**
+ * Shading for skin, cloth, hair and eyes, added to a character's own material. It changes only how the
+ * light already in the scene falls on people: no extra lights, textures or drawing passes.
+ */
+export function lifelike(m: THREE.MeshStandardMaterial, id: string) {
+  const head = m.name === 'head', eye = id === 'kabir' ? EYES.kabir : EYES.usual
+  // Skin has a soft sheen on the forehead and nose. Cloth stays matte and shows its folds more
+  m.roughness = head ? 0.68 : 0.86
+  if (!head) m.normalScale.multiplyScalar(1.35)
+  m.onBeforeCompile = (h) => {
+    h.uniforms.eyeSpot = { value: new THREE.Vector3(...(eye as [number, number, number])) }
+    h.vertexShader = h.vertexShader.replace('#include <common>', '#include <common>\nvarying float vHigh;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvHigh = position.z;')
+    let f = h.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vHigh; uniform vec3 eyeSpot; float eyeball = 0.;')
+    // Skin lets light through: the edge of the shade is soft and a little red, not a hard line. Red flesh tones only, so cloth is untouched
+    f = f.replace('#include <lights_physical_pars_fragment>', `#include <lights_physical_pars_fragment>
+      void RE_Direct_Person( const in IncidentLight light, const in vec3 p, const in vec3 n, const in vec3 v, const in vec3 cn, const in PhysicalMaterial material, inout ReflectedLight r ) {
+        RE_Direct_Physical( light, p, n, v, cn, material, r );
+        vec3 c = material.diffuseContribution;
+        float flesh = smoothstep(1.25, 1.7, c.r / max(c.g, .004)) * smoothstep(1.05, 1.3, c.g / max(c.b, .004)) * (1. - eyeball);
+        float d = dot(n, light.direction), wrap = max((d + .45) / 1.45, 0.) - saturate(d);
+        r.directDiffuse += flesh * wrap * light.color * BRDF_Lambert(c) * vec3(.85, .34, .2);
+      }
+      #undef RE_Direct
+      #define RE_Direct RE_Direct_Person`)
+    // Whites of the eyes sit back under the lids instead of glaring
+    if (head) f = f.replace('#include <map_fragment>', `#include <map_fragment>
+      eyeball = 1. - smoothstep(eyeSpot.z * .8, eyeSpot.z, distance(vMapUv, eyeSpot.xy));
+      diffuseColor.rgb *= mix(1., .82, eyeball);`)
+      // Eyes are wet
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .12, eyeball);')
+    // A soft fill from the viewer's side keeps faces readable in shade, the sky catches the edges of hair and
+    // shoulders, and the legs pick up less light near the ground
+    f = f.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+      {
+        float facing = saturate(dot(normal, geometryViewDir)), upward = saturate(inverseTransformDirection(normal, viewMatrix).y * .6 + .5);
+        float edge = pow(1. - facing, 3.) * upward;
+        reflectedLight.indirectDiffuse *= (1. + .16 * facing + 1.1 * edge) * mix(.72, 1., smoothstep(0., 1., vHigh));
+        vec3 around = reflectedLight.indirectDiffuse / max(material.diffuseContribution, vec3(.04));
+        // The upper lid shades the eyeball, and a small catchlight brings it to life
+        if (eyeball > 0.) {
+          reflectedLight.directDiffuse *= 1. - .45 * eyeball * saturate(inverseTransformDirection(normal, viewMatrix).y * 2. + .2);
+          float glint = pow(saturate(dot(reflect(-geometryViewDir, nonPerturbedNormal), normalize(vec3(.3, .35, 1.)))), 260.);
+          reflectedLight.indirectSpecular += eyeball * glint * (dot(around, vec3(.333)) * 1.6 + .08);
+        }
+      }`)
+    h.fragmentShader = f
+  }
+  m.customProgramCacheKey = () => 'person-' + m.name
+}
+
 /** A copy of a character's material in the player's colours. */
 export function dyed(from: THREE.MeshStandardMaterial, id: string, look: Look, parts: THREE.Texture) {
   const kind = from.name === 'body' ? 'body' : from.name === 'head' ? 'head' : 'opacity', use = AVERAGE[id], m = from.clone(), was = from.onBeforeCompile
@@ -78,7 +131,7 @@ export function dyed(from: THREE.MeshStandardMaterial, id: string, look: Look, p
     h.vertexShader = h.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vBind;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvBind = position;')
     h.fragmentShader = h.fragmentShader.replace('#include <common>', HEAD).replace('#include <map_fragment>', '#include <map_fragment>' + (kind === 'body' ? BODY : kind === 'head' ? FACE : LOCKS))
   }
-  m.customProgramCacheKey = () => 'look-' + kind
+  m.customProgramCacheKey = () => 'look-' + kind + from.name
   return m
 }
 
@@ -137,6 +190,59 @@ function surface(parts: THREE.BufferGeometry[]) {
   }
   return Object.assign(side, { above })
 }
+
+/**
+ * Lets a hat out wherever the head and its painted hair would show through it. The hat is measured from its
+ * own middle, and its points lie in rows of `around` + 1. Each point takes the most its neighbours need, then
+ * their average, so the cloth stays smooth and still clears the head.
+ */
+function clear(key: string, hat: THREE.BufferGeometry, around: number, head: THREE.BufferGeometry, x: number, y: number, z: number, gap = 0.007) {
+  const p = hat.attributes.position, known = hats.get(key)
+  const grow = (fit: number[]) => { for (let k = 0; k < p.count; k++) p.setXYZ(k, p.getX(k) * fit[k], p.getY(k) * fit[k], p.getZ(k) * fit[k]); hat.computeVertexNormals() }
+  if (known) return grow(known)
+  const all = head.index!, upper: number[] = []
+  for (let i = 0; i < all.count; i += 3) {
+    const a = all.getX(i), b = all.getX(i + 1), c = all.getX(i + 2)
+    if (Math.max(head.attributes.position.getZ(a), head.attributes.position.getZ(b), head.attributes.position.getZ(c)) > y - 0.03) upper.push(a, b, c)
+  }
+  const top = new THREE.BufferGeometry().setAttribute('position', head.attributes.position).setIndex(upper)
+  const m = new THREE.Mesh(top, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })), ray = new THREE.Raycaster()
+  const rows = p.count / (around + 1), out = new THREE.Vector3(), from = new THREE.Vector3(), back = new THREE.Vector3()
+  ray.far = 0.4
+  const need = Array.from({ length: p.count }, (_, k) => {
+    const r = out.fromBufferAttribute(p, k).length()
+    if (r < 1e-4) return 1
+    out.divideScalar(r)
+    // The model lies on its back: its z is up and -y is forward
+    ray.set(from.set(x + out.x * 0.4, -z - out.z * 0.4, y + out.y * 0.4), back.set(-out.x, out.z, -out.y))
+    const hit = ray.intersectObject(m, false)[0]
+    return hit ? Math.max(1, (0.4 - hit.distance + gap) / r) : 1
+  })
+  // A sharp tip of hair can slip between those rays, so every point of the head counts too
+  const way = Array.from({ length: p.count }, (_, k) => new THREE.Vector3().fromBufferAttribute(p, k)), far = way.map((v) => v.length())
+  for (const v of way) v.normalize()
+  const skin = head.attributes.position, index = top.index!
+  for (let i = 0; i < index.count; i++) {
+    const v = index.getX(i)
+    out.set(skin.getX(v) - x, skin.getZ(v) - y, -skin.getY(v) - z)
+    const r = out.length()
+    if (out.y < 0 || r > 0.2) continue
+    out.divideScalar(r)
+    let best = 0
+    for (let k = 1; k < way.length; k++) if (far[k] > 1e-4 && way[k].dot(out) > way[best].dot(out)) best = k
+    need[best] = Math.max(need[best], (r + gap) / far[best])
+  }
+  const near = (v: number[], f: (n: number[]) => number) => v.map((_, k) => {
+    const row = Math.floor(k / (around + 1)), col = k % (around + 1), n: number[] = []
+    for (let i = Math.max(0, row - 1); i <= Math.min(rows - 1, row + 1); i++) for (const j of [-1, 0, 1]) n.push(v[i * (around + 1) + ((col + j + around) % around)])
+    return f(n)
+  })
+  const fit = near(near(need, (n) => Math.max(...n)), (n) => n.reduce((a, b) => a + b, 0) / n.length)
+  m.material.dispose()
+  hats.set(key, fit)
+  grow(fit)
+}
+const hats = new Map<string, number[]>()
 
 let face: THREE.CanvasTexture | undefined
 /** The front of the ID card, drawn once. No real name or number is on it. */
@@ -240,15 +346,18 @@ export function extras(id: string, look: Look, body: THREE.BufferGeometry, head:
       const x = p.getX(k), y = p.getY(k), z = p.getZ(k), a = Math.atan2(z, x), out = Math.hypot(x, z) ** (beanie ? 0.8 : 0.45), rib = beanie ? 1 + 0.014 * Math.cos(a * 32) * out : 1 - 0.02 * Math.max(0, 1 - Math.abs(Math.sin(a * 3)) * 9) * Math.min(1, y * 5)
       p.setXYZ(k, Math.cos(a) * out * rib * rx, y ** (beanie ? 0.92 : 0.6) * tall, Math.sin(a) * out * rib * rz)
     }
-    dome.computeVertexNormals()
+    clear(id + look.cap, dome, beanie ? 96 : 48, head, cx, base, cz)
     const hat = mesh(dome, cloth, cx, base, cz)
     if (beanie) {
-      const fold = new THREE.CylinderGeometry(1, 1, 0.042, 96, 3, true), q = fold.attributes.position
+      const fold = new THREE.CylinderGeometry(1, 1, 0.042, 96, 4, true), q = fold.attributes.position
       for (let k = 0; k < q.count; k++) { const a = Math.atan2(q.getZ(k), q.getX(k)), o = 1.035 + 0.014 * Math.cos(a * 32) + (Math.abs(q.getY(k)) < 0.01 ? 0.02 : 0); q.setXYZ(k, Math.cos(a) * rx * o, q.getY(k), Math.sin(a) * rz * o) }
-      fold.computeVertexNormals(); add('Head', hat, mesh(fold, cloth, cx, base + 0.015, cz))
+      fold.translate(0, 0.015, 0); clear(id + 'fold', fold, 96, head, cx, base, cz, 0.012); fold.translate(0, -0.015, 0); add('Head', hat, mesh(fold, cloth, cx, base + 0.015, cz))
     } else {
+      let fz = rz
+      const d = dome.attributes.position
+      for (let k = 0; k < d.count; k++) if (d.getY(k) < 0.01 && Math.abs(d.getX(k)) < 0.02) fz = Math.max(fz, d.getZ(k))
       const w = rx * 0.86, peak = new THREE.PlaneGeometry(1, 1, 20, 8), q = peak.attributes.position
-      for (let k = 0; k < q.count; k++) { const u = q.getX(k) * 2, v = q.getY(k) + 0.5, edge = Math.sqrt(1 - Math.min(1, u * u * 0.97)); q.setXYZ(k, u * w, -0.016 * v - 0.022 * u * u, rz * (0.985 * Math.sqrt(1 - Math.min(0.99, (u * w / rx) ** 2)) - 0.03) + v * 0.072 * Math.sqrt(edge)) }
+      for (let k = 0; k < q.count; k++) { const u = q.getX(k) * 2, v = q.getY(k) + 0.5, edge = Math.sqrt(1 - Math.min(1, u * u * 0.97)); q.setXYZ(k, u * w, -v * (0.016 + 0.022 * u * u), fz * (0.985 * Math.sqrt(1 - Math.min(0.99, (u * w / rx) ** 2)) - 0.03) + v * 0.072 * Math.sqrt(edge)) }
       peak.computeVertexNormals(); add('Head', hat, mesh(peak, cloth, cx, base + 0.003, cz), mesh(new THREE.SphereGeometry(0.007, 10, 8), cloth, cx, base + tall, cz))
     }
   }
