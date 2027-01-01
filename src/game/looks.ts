@@ -233,12 +233,12 @@ export function extras(id: string, look: Look, body: THREE.BufferGeometry, head:
     add('Head', ...bits)
   }
   if (look.cap && look.cap !== 'none') {
-    const s = f.skull, cx = (s.min.x + s.max.x) / 2, cz = (s.min.z + s.max.z) / 2, beanie = look.cap === 'beanie', base = f.eye.y + (beanie ? 0.034 : 0.042), rx = (s.max.x - s.min.x) / 2 + 0.003, rz = (s.max.z - s.min.z) / 2 + 0.004, tall = s.max.y - base + (beanie ? 0.02 : 0.006), cloth = mat(accent, 0.95, { side: THREE.DoubleSide })
+    const s = f.skull, cx = (s.min.x + s.max.x) / 2, cz = (s.min.z + s.max.z) / 2, beanie = look.cap === 'beanie', base = f.eye.y + (beanie ? 0.034 : 0.042), rx = (s.max.x - s.min.x) / 2 + 0.005, rz = (s.max.z - s.min.z) / 2 + 0.008, tall = s.max.y - base + (beanie ? 0.02 : 0.006), cloth = mat(accent, 0.95, { side: THREE.DoubleSide })
     // Straight at the sides and flat on top like cloth over a head. A beanie is ribbed, a cap has six panels
     const dome = new THREE.SphereGeometry(1, beanie ? 96 : 48, 18, 0, Math.PI * 2, 0, Math.PI / 2), p = dome.attributes.position
     for (let k = 0; k < p.count; k++) {
-      const x = p.getX(k), y = p.getY(k), z = p.getZ(k), a = Math.atan2(z, x), out = Math.hypot(x, z) ** 0.8, rib = beanie ? 1 + 0.014 * Math.cos(a * 32) * out : 1 - 0.02 * Math.max(0, 1 - Math.abs(Math.sin(a * 3)) * 9) * Math.min(1, y * 5)
-      p.setXYZ(k, Math.cos(a) * out * rib * rx, y ** 0.92 * tall, Math.sin(a) * out * rib * rz)
+      const x = p.getX(k), y = p.getY(k), z = p.getZ(k), a = Math.atan2(z, x), out = Math.hypot(x, z) ** (beanie ? 0.8 : 0.45), rib = beanie ? 1 + 0.014 * Math.cos(a * 32) * out : 1 - 0.02 * Math.max(0, 1 - Math.abs(Math.sin(a * 3)) * 9) * Math.min(1, y * 5)
+      p.setXYZ(k, Math.cos(a) * out * rib * rx, y ** (beanie ? 0.92 : 0.6) * tall, Math.sin(a) * out * rib * rz)
     }
     dome.computeVertexNormals()
     const hat = mesh(dome, cloth, cx, base, cz)
