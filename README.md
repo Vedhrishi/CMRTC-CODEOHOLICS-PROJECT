@@ -1,10 +1,25 @@
 # People of CMRTC
 
+**A multiplayer 3D campus of CMR Technical Campus that you can walk, play and meet in.**
+
+[**Play it live**](https://people-of-cmrtc.vercel.app/play) · Built by the CodeOHolics Community
+
+![People of CMRTC title screen](./docs/readme/title.jpg)
+
+- Live multiplayer with friends, voice chat and handshakes
+- College events, notices and clubs
+- Sports, cycles, parkour and a leaderboard
+- Campus map that opens up as you explore
+
+The game is built with Next.js, TypeScript, WebGL and Supabase.
+
+---
+
+## The original 3D campus
+
 An interactive **3D virtual campus** for **CMR Technical Campus (Kandlakoya, Hyderabad)**, built with Next.js, TypeScript, Tailwind CSS, a custom WebGL 2 / Canvas 3D engine, and optional Supabase + PostgreSQL persistence.
 
 Start at the main gate, tap the quadcopter to walk to the auditorium, explore **67 classrooms** across Blocks A–D, visit **19 campus clubs** in Club Square, register for events, pick seats virtually, and manage clubs or campus-wide operations with role-based permissions.
-
-> Built by CodeOHolics Community · CMR Technical Campus
 
 ---
 
