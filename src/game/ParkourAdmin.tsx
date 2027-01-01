@@ -50,13 +50,14 @@ export default function ParkourAdmin() {
             {f.name} ({f.email})
             <br />
             <span className={css.quiet}>
-              {when(f.finished)}, {Math.round(f.seconds)} seconds of climbing
+              {when(f.finished)}, {Math.round(f.seconds)} seconds between checkpoints
               {f.quick && '. Very fast, check this one'}
               {!f.laptop && '. On a phone, so no prize'}
               {f.paid && '. Paid ' + when(f.paid)}
+              {f.paidBefore && '. This email was already paid once'}
             </span>
           </span>
-          {f.laptop && (
+          {f.laptop && !f.paidBefore && (
             <button disabled={busy === f.id} onClick={() => mark(f.id, !f.paid)}>
               {f.paid ? 'Undo paid' : 'Mark paid'}
             </button>

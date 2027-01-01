@@ -70,5 +70,11 @@ begin
  perform public.game_admin_climb_paid(pg_temp.id(3),true);
  v:=public.game_admin_climbs();
  perform pg_temp.want(v->0->>'paid' is not null and v->1->>'paid' is null,'only a laptop finish can be marked paid');
+ -- The same email, erased and finishing again
+ delete from game.finishes where player=pg_temp.id(2); delete from game.climbs where player=pg_temp.id(2);
+ insert into game.finishes(player,seconds,legs,laptop) values(pg_temp.id(2),60,'[]',true);
+ v:=public.game_admin_climbs();
+ perform pg_temp.want((v->0->>'paidBefore')::boolean,'a second finish shows it was paid');
+ perform pg_temp.fails(format('select public.game_admin_climb_paid(%L,true)',pg_temp.id(2)),'This email has already%');
 end $test$;
 rollback;

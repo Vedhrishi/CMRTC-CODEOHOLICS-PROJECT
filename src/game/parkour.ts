@@ -75,6 +75,8 @@ export type Finisher = {
   /** The hard half went faster than a good player manages, so worth watching them do it again. */
   quick: boolean
   paid: number | null
+  /** This email was paid before, on an account since erased. */
+  paidBefore?: boolean
 }
 export type ParkourBackend = {
   climb(): Promise<Climb>
@@ -84,7 +86,7 @@ export type ParkourBackend = {
 }
 
 const EVERY = 0.2
-const MOST = 1500
+const MOST = 1499 // with the last point, the most the server takes
 
 /** Follows the player up the course and tells the server about each checkpoint. */
 export class Climber {
@@ -143,7 +145,12 @@ export class Climber {
   private async run(call: Promise<Climb>, then?: (c: Climb) => void) {
     this.busy = true
     try { this.state = await call; then?.(this.state) }
-    catch (e) { this.wait = 4; if (then) this.say((e as Error).message, 5000) }
+    catch (e) {
+      this.wait = 4
+      if (then) this.say((e as Error).message, 5000)
+      // The server may have taken a checkpoint whose answer never arrived
+      this.state = await this.api.climb().catch(() => this.state)
+    }
     finally { this.busy = false }
   }
 }
