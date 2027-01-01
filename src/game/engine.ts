@@ -1530,10 +1530,10 @@ export class Game {
       if (this.activity === 'football') { if (!this.foot.onPitch(this.pos.x, this.pos.z, 4)) this.leave() }
       else if (this.activity && this.activity !== 'badminton' && this.activity !== 'cricket' && Math.hypot(this.pos.x - court.x, this.pos.z - court.z) > 19) this.leave()
     }
-    if (this.ride || this.entering) this.vel.set(0, 0, 0)
     this.campus.slide(Date.now() / 1000)
     this.climber.touchDevice = this.coarse || performance.now() - this.touchedAt < 3000
     if (!this.floor && !this.ride && !this.entering) this.climber.tick(dt, this.pos.x, this.pos.y, this.pos.z, !this.air)
+    if (this.ride || this.entering) this.vel.set(0, 0, 0)
     else if (mate) { const p = mate.act ? mate.to : mate.who.root.position; this.yaw += turn(this.yaw, Math.atan2(p.x - this.pos.x, p.z - this.pos.z)) * Math.min(1, dt * 9) }
     else if (this.beat) this.yaw = this.beat.yaw
     else if (this.seated) this.yaw = this.seated.yaw
