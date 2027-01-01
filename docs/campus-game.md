@@ -65,3 +65,7 @@ Walls, roofs and paving carry weathering from one shader in `materials.ts`. Land
 ## Far trees as pictures
 
 `public/game/tex/trees-far.webp` holds three 512 px pictures rendered from scanned Poly Haven trees. Big trees beyond the shadows, and the groves outside the walls, are two crossed planes showing one of them (`crossed` and `billboard` in `src/game/flora.ts`). Without the file the game falls back to the far tree models.
+
+## Parkour
+
+`parkour.ts` is the course on the east side of the sports ground: pads in climbing order, the sliding ones, and what follows the player up. The first half is fair; from the halfway pad it is very hard. Only a finish made with a keyboard earns the ₹10, once per player, paid by hand and marked under "Parkour prizes" on the dashboard. The server checks the order and timing of the checkpoints and the path walked between them (`202612280019_parkour.sql`, checked by `supabase/parkour_check.sql`). It cannot see the jumps, so a determined cheater can forge a run: look before paying.

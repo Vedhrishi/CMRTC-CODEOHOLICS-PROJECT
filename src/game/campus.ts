@@ -1,3 +1,4 @@
+import { checkpoints, padAt, pads, PARKOUR_PRIZE, TOP } from './parkour'
 import * as THREE from 'three'
 import { Kit, type Axis, type Box, type Hole } from './kit'
 import { canvasTexture, sign, type Materials } from './materials'
@@ -9,6 +10,9 @@ import { basketballEnds, basketballEquipment, benchSeats, canteen, classDoors, c
 
 export type Lamp = { x: number; y: number; z: number; color: number; power: number; always: boolean }
 export type Campus = {
+  /** Moves the sliding parkour pads. */
+  slide(t: number): void
+ 
   group: THREE.Group
   blockBPortal: { position: THREE.Vector3; fallback: THREE.Group }
   boxes: Box[]
@@ -835,6 +839,29 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
   gateway('library', 'AUDITORIUM', 'auditorium', towerDoor.x, 2.3, -153.3, { w: towerDoor.w, h: 2.75, y: 0, z: frontD })
   gateway('canteen', 'CANTEEN', 'canteen', (canteen[0] + canteen[1]) / 2, 3, canteen[3] + 4.4, { w: 3.2, h: 2.6, y: 0, z: canteen[3] })
 
+  // ------------------------------------------------------------------ Parkour course on the ground
+  k.zone = 'ground'
+  const sliders: { mesh: THREE.Mesh; pad: (typeof pads)[number] }[] = []
+  for (const p of pads) {
+    const mat = p.cp === TOP ? 'yellow' : p.cp !== undefined ? 'redporch' : p.move ? 'maroon' : 'charcoal', low = p.top - 0.22, w = p.w / 2, d = p.d / 2
+    if (p.move) {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(p.w, 0.22, p.d), m[mat]); mesh.position.set(p.x, p.top - 0.11, p.z); mesh.castShadow = mesh.receiveShadow = true
+      signs.add(mesh); sliders.push({ mesh, pad: p })
+      continue
+    }
+    k.box(mat, p.x - w, p.x + w, low, p.top, p.z - d, p.z + d, true, true)
+    k.box('yellow', p.x - w, p.x + w, p.top - 0.06, p.top + 0.002, p.z + d, p.z + d + 0.02)
+    // Thin legs, so the course stands on the ground
+    for (const [x, z] of w + d > 1.4 ? [[p.x - w + 0.1, p.z - d + 0.1], [p.x + w - 0.1, p.z + d - 0.1]] : [[p.x, p.z]]) if (low > GROUND_Y + 0.05) k.cylinder('steel', x, z, GROUND_Y, low, 0.06, 0.06, 8)
+  }
+  const first = checkpoints[0], last = checkpoints[TOP]
+  put(sign(`PARKOUR  REACH THE TOP FOR \u20B9${PARKOUR_PRIZE}`, 4.6, 0.55, { bg: '#5a1c1f', fg: '#f7e3a1' }), first.x, GROUND_Y + 2.7, first.z + 2.2, 0)
+  put(sign('Prize for laptop players only, once each', 4.6, 0.34, { bg: '#2b2a2c', fg: '#e9ecef', font: 'Barlow, Arial, sans-serif' }), first.x, GROUND_Y + 2.22, first.z + 2.2, 0)
+  for (const x of [-2.4, 2.4]) k.cylinder('steel', first.x + x, first.z + 2.2, GROUND_Y, GROUND_Y + 3, 0.06, 0.06, 8, true)
+  k.cylinder('steel', last.x - 1.4, last.z - 1.4, last.top, last.top + 2.4, 0.05, 0.05, 8)
+  put(sign('TOP', 1.1, 0.6, { bg: '#9b1f2a' }), last.x - 0.82, last.top + 2.05, last.z - 1.4, 0)
+  const slide = (t: number) => { for (const s of sliders) { const at = padAt(s.pad, t); s.mesh.position.x = at.x; s.mesh.position.z = at.z } }
+
   const boards = buildStalls(k), members = buildMembers(k, lamps)
   const built = k.build()
   built.add(...boards, ...members.meshes)
@@ -842,5 +869,5 @@ export function buildCampus(m: Materials, terrain: THREE.Material): Campus {
   group.add(built, signs, blockBPortal.fallback)
   const interiors = [...wings, { id: 'library', rect: library }, { id: 'hall', rect: library }, { id: 'tower', rect: tower }, { id: 'gym', rect: gym }, { id: 'canteen', rect: canteen }].map((r) => ({ zone: r.id, rect: r.rect as Rect, mesh: built.children.filter((c) => c.name.startsWith(r.id + '-in|')) as THREE.Object3D[], above: r.id === 'hall' ? hall.y0 : -9 }))
   group.add(...seats); interiors.find((i) => i.zone === 'hall')!.mesh.push(...seats)
-  return { group, blockBPortal, boxes: k.boxes, lamps, trees, props, doors, interiors, benches, members }
+  return { group, slide, blockBPortal, boxes: k.boxes, lamps, trees, props, doors, interiors, benches, members }
 }

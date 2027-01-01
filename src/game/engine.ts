@@ -34,6 +34,7 @@ import { Badminton, Basketball, Cricket, Football, shuttleCourt, type BallMsg, t
 import { Walls } from './walls'
 import { leakingTap, Water } from './water/play'
 
+import { carry, Climber, padFloor, parkourRect } from './parkour'
 export type Phase = 'loading' | 'title' | 'pick' | 'play' | 'removed'
 /** What two people can do side by side. */
 export const greets: { id: Greet; name: string; ms: number; ask: string }[] = [
@@ -104,6 +105,10 @@ export class Game {
   walls = new Walls()
   /** What this player has opened on the map, and the secrets they found. */
   explore = new Explored()
+  private climber!: Climber
+  private touchedAt = -1e9
+  private coarse = false
+  private climbTime = 0
   /** A spot the player marked on the map. */
   pin: { x: number; z: number; name: string } | null = null
   /** True while the pause menu hides the campus, so nothing is drawn behind it. */
@@ -234,6 +239,8 @@ export class Game {
     this.scene.add(cycles.group); this.campus.boxes.push(...cycles.boxes())
     this.riding = new Riding(this, cycles)
     this.hit = new Colliders(this.campus.boxes)
+    this.coarse = matchMedia('(pointer: coarse)').matches
+    this.climber = new Climber(this.opt.backend, (text, ms) => this.say(text, ms))
     for (const w of wings) for (let f = 0; f < 5; f++) this.doorsTo(w.id, f, 0)
     this.liftDoors.frustumCulled = false; this.scene.add(this.liftDoors)
     this.leaves.frustumCulled = false; classDoors.forEach((_, k) => this.swingDoor(k, 0))
@@ -763,6 +770,7 @@ export class Game {
     })
     // Closing the tab or switching away saves right then
     on(document, 'visibilitychange', () => { if (document.hidden && this.ui.phase === 'play') void this.pulse() })
+    on(window, 'pointerdown', (e: PointerEvent) => { if (e.pointerType === 'touch') this.touchedAt = performance.now() })
     on(el, 'pointerdown', (e: PointerEvent) => {
       if (this.ui.phase !== 'play') return
       this.sound.start(); this.inputs++; this.mouse.down = true; this.mouse.x = e.clientX; this.mouse.y = e.clientY
@@ -1053,6 +1061,8 @@ export class Game {
     if (this.floor) return a
     if (this.upstairs) { this.hallActs(a); this.jobActs(a); return a }
     a.push(...this.riding.acts())
+    const back = this.climber.back
+    if (back && inside(parkourRect, this.pos.x, this.pos.z) && this.pos.y < floorAt(this.pos.x, this.pos.z) + 0.15) a.push({ x: this.pos.x, z: this.pos.z, r: 1, text: 'Climb back to your checkpoint', run: () => { this.pos.set(back.x, back.top, back.z); this.vel.set(0, 0, 0); this.air = false; this.vy = 0 } })
     for (const [id, x, z] of [['library', -51, frontD + 0.6], ['gym', (gym[0] + gym[1]) / 2, frontK + 0.8], ['auditorium', towerDoor.x, frontD + 0.6]] as const) {
       const need = places.find((p) => p.id === id)!
       if (me.level < need.level) a.push({ x, z, r: 3, text: `The ${id} opens at level ${need.level}. You are level ${me.level}`, run: () => this.say('Do chores, sport and classes to level up'), blocked: true })
@@ -1496,6 +1506,9 @@ export class Game {
     else if (this.beat) this.pos.copy(this.beat.at)
     else if (this.seated) this.pos.copy(this.seated.at)
     else {
+      this.climbTime = Date.now() / 1000
+      const slid = !this.air && !this.floor ? carry(this.pos.x, this.pos.y, this.pos.z, this.climbTime - dt, this.climbTime) : null
+      if (slid) { this.pos.x += slid.x; this.pos.z += slid.z }
       const next = { x: this.pos.x + this.vel.x * dt, z: this.pos.z + this.vel.z * dt }
       this.hit.push(next, this.pos.y, 0.3)
       if (this.activity === 'badminton') { const c = shuttleCourt, s = this.shuttle.side; next.x = clamp(next.x, c.x - 3.8, c.x + 3.8); next.z = s > 0 ? clamp(next.z, c.z + 0.4, c.z + 7.6) : clamp(next.z, c.z - 7.6, c.z - 0.4) }
@@ -1508,13 +1521,19 @@ export class Game {
       } else this.floor = 0
       next.x = clamp(next.x, edge[0] + 0.6, edge[1] - 0.6); next.z = clamp(next.z, edge[2] + 0.6, edge[3] + 0.5)
       this.pos.x = next.x; this.pos.z = next.z
-      const g = this.floor ? this.floor * STOREY : floorAt(next.x, next.z, this.pos.y)
+      const pad = !this.floor && inside(parkourRect, next.x, next.z) ? padFloor(next.x, next.z, this.pos.y, this.climbTime) : null
+      const g = this.floor ? this.floor * STOREY : pad ?? floorAt(next.x, next.z, this.pos.y)
+      // Walking off a parkour pad is a fall, not a ramp
+      if (!this.air && !this.floor && inside(parkourRect, next.x, next.z) && this.pos.y - g > 0.3) { this.air = true; this.vy = 0 }
       if (this.air) { this.vy -= 12 * dt; this.pos.y += this.vy * dt; if (this.pos.y <= g) { this.pos.y = g; this.air = false; this.vy = 0 } }
       else this.pos.y += (g - this.pos.y) * Math.min(1, dt * 14)
       if (this.activity === 'football') { if (!this.foot.onPitch(this.pos.x, this.pos.z, 4)) this.leave() }
       else if (this.activity && this.activity !== 'badminton' && this.activity !== 'cricket' && Math.hypot(this.pos.x - court.x, this.pos.z - court.z) > 19) this.leave()
     }
     if (this.ride || this.entering) this.vel.set(0, 0, 0)
+    this.campus.slide(Date.now() / 1000)
+    this.climber.touchDevice = this.coarse || performance.now() - this.touchedAt < 3000
+    if (!this.floor && !this.ride && !this.entering) this.climber.tick(dt, this.pos.x, this.pos.y, this.pos.z, !this.air)
     else if (mate) { const p = mate.act ? mate.to : mate.who.root.position; this.yaw += turn(this.yaw, Math.atan2(p.x - this.pos.x, p.z - this.pos.z)) * Math.min(1, dt * 9) }
     else if (this.beat) this.yaw = this.beat.yaw
     else if (this.seated) this.yaw = this.seated.yaw
@@ -1543,9 +1562,10 @@ export class Game {
     const ball = this.hoop.ball, dribble = this.activity === 'basketball' && ball.held && this.mineBall && !this.hoop.charging
     if (!PAIRED.has(h.anim)) h.hands.R = dribble ? this.palm.set(ball.p.x, Math.max(this.pos.y + 0.82, ball.p.y + 0.13), ball.p.z) : undefined
     h.gaze = !this.beat && !this.seated && !this.emote && this.activity !== 'cricket' ? clamp(turn(this.yaw, this.look.yaw), -1, 1) * (Math.abs(turn(this.yaw, this.look.yaw)) > 2.2 ? 0 : 1) : 0
-    h.ground = this.floor || this.activity === 'badminton' ? undefined : floorAt
+    const high = !this.floor && inside(parkourRect, this.pos.x, this.pos.z) && this.pos.y > floorAt(this.pos.x, this.pos.z) + 0.15
+    h.ground = this.floor || high || this.activity === 'badminton' ? undefined : floorAt
     h.update(dt, speed, this.air)
-    if (h.steps !== this.tread) { this.tread = h.steps; if (speed > 0.5 && !b) { const soft = this.pos.y < -0.2; this.sound.step(speed, soft); if (soft && speed > 2.5) this.puff() } }
+    if (h.steps !== this.tread) { this.tread = h.steps; if (speed > 0.5 && !b) { const soft = !high && this.pos.y < -0.2; this.sound.step(speed, soft); if (soft && speed > 2.5) this.puff() } }
   }
   private palm = new THREE.Vector3()
   /** A little dust behind each running step on the earth ground. */
