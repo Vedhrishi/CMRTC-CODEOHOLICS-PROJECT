@@ -64,7 +64,7 @@ export class EventScreen {
   }
 }
 
-const BIRDS = 22, LEAVES = 80, FLIES = 70, SPARKS = 160
+const BIRDS = 22, LEAVES = 36, FLIES = 70, SPARKS = 160
 const spread = (n: number) => Math.random() * n - n / 2
 
 /** Birds by day, falling leaves, fireflies at night, confetti and the beam that marks someone arriving. */
@@ -86,7 +86,9 @@ export class Ambience {
     const wing = new THREE.BufferGeometry()
     wing.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0.16, -0.55, 0.12, -0.05, 0, 0, -0.1, 0, 0, 0.16, 0, 0, -0.1, 0.55, 0.12, -0.05], 3))
     this.birds = new THREE.InstancedMesh(wing, new THREE.MeshBasicMaterial({ color: 0x23272b, side: THREE.DoubleSide }), BIRDS)
-    this.leaves = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.11, 0.07), new THREE.MeshBasicMaterial({ color: 0xa9a24a, side: THREE.DoubleSide }), LEAVES)
+    // Pointed like a leaf: a square flying past reads as litter or a fault
+    const leaf = new THREE.Shape().moveTo(-0.045, 0).quadraticCurveTo(0, 0.026, 0.045, 0).quadraticCurveTo(0, -0.026, -0.045, 0)
+    this.leaves = new THREE.InstancedMesh(new THREE.ShapeGeometry(leaf, 5), new THREE.MeshBasicMaterial({ color: 0x6f6b32, side: THREE.DoubleSide }), LEAVES)
     const points = (n: number, size: number, colors: boolean) => {
       const g = new THREE.BufferGeometry()
       g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(n * 3), 3))

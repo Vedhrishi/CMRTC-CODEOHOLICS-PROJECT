@@ -121,6 +121,99 @@ const mat = (color: THREE.ColorRepresentation, roughness = 0.8, more: THREE.Mesh
 const mesh = (g: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.castShadow = true; return o }
 const strap = (points: number[][], m: THREE.Material, wide = 0.017) => { const g = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p))), 26, wide, 6); return mesh(g, m) }
 
+/** How far the clothes and neck reach along a ray, in the standing frame. */
+function surface(parts: THREE.BufferGeometry[]) {
+  const meshes = parts.map((g) => new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }))), ray = new THREE.Raycaster()
+  const from = new THREE.Vector3(), to = new THREE.Vector3()
+  const above = (x: number, z: number) => {
+    ray.set(from.set(x, -z, 3), to.set(0, 0, -1))
+    return ray.intersectObjects(meshes, false)[0]?.point.z ?? null
+  }
+  /** The z of the front (way 1) or back (way -1) at x and height y. */
+  const side = (x: number, y: number, way: 1 | -1 = 1) => {
+    ray.set(from.set(x, -way, y), to.set(0, way, 0))
+    const hit = ray.intersectObjects(meshes, false)[0]
+    return hit ? -hit.point.y : null
+  }
+  return Object.assign(side, { above })
+}
+
+let face: THREE.CanvasTexture | undefined
+/** The front of the ID card, drawn once. No real name or number is on it. */
+function cardFace() {
+  if (face) return face
+  const c = document.createElement('canvas'), w = (c.width = 216), h = (c.height = 344), p = c.getContext('2d')!
+  const text = (t: string, y: number, size: number, colour: string) => { p.fillStyle = colour; p.font = `bold ${size}px Arial, sans-serif`; p.textAlign = 'center'; p.fillText(t, w / 2, y, w - 16) }
+  p.fillStyle = '#f4f3ef'; p.fillRect(0, 0, w, h)
+  p.fillStyle = '#9d1f2b'; p.fillRect(0, 0, w, 74)
+  text('CMR', 36, 34, '#ffffff'); text('TECHNICAL CAMPUS', 62, 19, '#ffffff')
+  p.fillStyle = '#b9c6d3'; p.fillRect(58, 92, 100, 124)
+  p.fillStyle = '#5c6d80'; p.beginPath(); p.arc(108, 140, 26, 0, 7); p.fill(); p.beginPath(); p.ellipse(108, 216, 44, 44, 0, Math.PI, 0); p.fill()
+  text('STUDENT', 250, 28, '#1f2a44')
+  p.fillStyle = '#3c414a'; p.fillRect(40, 266, 136, 8); p.fillRect(56, 284, 104, 6)
+  p.fillStyle = '#17181b'; for (let x = 34, k = 0; x < 182; k++) { const bar = 2 + ((k * 7) % 5); p.fillRect(x, 304, bar, 28); x += bar + 3 }
+  face = new THREE.CanvasTexture(c); face.colorSpace = THREE.SRGBColorSpace; face.anisotropy = 4
+  return face
+}
+
+/** A flat woven strap through the points, lying on the chest. */
+function ribbon(points: THREE.Vector3[], width: number, m: THREE.Material) {
+  const pos: number[] = [], idx: number[] = [], line = new THREE.CatmullRomCurve3(points).getSpacedPoints(48)
+  const side = new THREE.Vector3(), along = new THREE.Vector3(), out = new THREE.Vector3(0, 0, 1)
+  line.forEach((q, k) => {
+    along.subVectors(line[Math.min(k + 1, line.length - 1)], line[Math.max(k - 1, 0)]).normalize()
+    side.crossVectors(along, out)
+    if (side.lengthSq() < 0.05) side.set(1, 0, 0)
+    side.normalize().multiplyScalar(width / 2)
+    pos.push(q.x - side.x, q.y - side.y, q.z - side.z, q.x + side.x, q.y + side.y, q.z + side.z)
+    if (k) { const a = k * 2 - 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3) }
+  })
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals()
+  return mesh(g, m)
+}
+
+/** A hanging strap stays taut: it rests on what sticks out and does not dip into the folds between. Points run from the top down; way is 1 on the front, -1 on the back. */
+function taut(path: THREE.Vector3[], way: 1 | -1 = 1) {
+  const hull: THREE.Vector3[] = []
+  for (const q of path) {
+    while (hull.length > 1) { const a = hull[hull.length - 2], b = hull[hull.length - 1]; if ((b.z - a.z) * way * (a.y - q.y) <= (q.z - a.z) * way * (a.y - b.y)) hull.pop(); else break }
+    hull.push(q.clone())
+  }
+  for (const q of path) { const k = hull.findIndex((h) => h.y <= q.y), b = hull[k], a = hull[k - 1] ?? b; q.z = a === b ? b.z : a.z + ((b.z - a.z) * (a.y - q.y)) / (a.y - b.y) }
+}
+
+/** The college lanyard: it goes round the neck, lies on the clothes and carries the card flat on the chest. */
+function lanyard(f: Fit, body: THREE.BufferGeometry, head: THREE.BufferGeometry) {
+  const at = surface([body, head]), chest = surface([body]), cloth = mat('#16305c', 0.85, { side: THREE.DoubleSide })
+  const clipY = f.eye.y - 0.43, neckY = Math.min(f.neck + 0.004, f.eye.y - 0.19), bits: THREE.Object3D[] = []
+  // Bare skin belongs to the head mesh, so take whichever is further out
+  const front = (x: number, y: number) => Math.max(chest(x, y) ?? -9, at(x, y) ?? -9, -9) + 0.004
+  for (const s of [-1, 1]) {
+    const n = 12, path = Array.from({ length: n + 1 }, (_, k) => {
+      const t = k / n, x = s * (0.007 + 0.057 * (1 - t) ** 0.8), y = neckY - (neckY - clipY) * t
+      return new THREE.Vector3(x, y, front(x, y) + 0.009 * (1 - t)) // the neck and shoulders move a little against the chest
+    }).filter((q) => q.z > -1) // heights above the shoulder have nothing to lie on
+    taut(path)
+    // Over the shoulder, resting on the clothes, and out of sight behind the neck
+    const top = path[0] ?? new THREE.Vector3(s * 0.05, neckY, f.chest.front), behind = Math.max(at(0, neckY, -1) ?? top.z - 0.12, top.z - 0.14), mid = (behind + top.z) / 2
+    const rest = (x: number, z: number) => THREE.MathUtils.clamp((chest.above(x, z) ?? neckY) + 0.004, neckY - 0.03, neckY + 0.025)
+    const round = [new THREE.Vector3(s * 0.035, rest(s * 0.035, behind + 0.01), behind + 0.01), new THREE.Vector3(s * 0.062, rest(s * 0.062, mid), mid)]
+    bits.push(ribbon([...round, ...path], 0.013, cloth))
+  }
+  const w = 0.054, h = 0.086, high = clipY - 0.018, low = high - h
+  // The card rests on whatever sticks out furthest under its top and bottom halves
+  const out = (y: number) => Math.max(f.chest.low - 0.06, ...[-0.022, 0, 0.022].flatMap((x) => [front(x, y), front(x, y - 0.02)]))
+  const zt = out(high) + 0.002, zb = Math.max(out(low + 0.02) + 0.002, zt - 0.03)
+  const card = new THREE.Group()
+  card.position.set(0, (high + low) / 2, (zt + zb) / 2); card.rotation.x = Math.atan2(zt - zb, h)
+  const holder = mesh(new RoundedBoxGeometry(w + 0.006, h + 0.008, 0.004, 2, 0.002), mat('#c9d2dc', 0.25, { metalness: 0.1 }))
+  const print = mesh(new THREE.PlaneGeometry(w, h), mat('#ffffff', 0.45, { map: cardFace() }), 0, 0, 0.0023); print.castShadow = false
+  const clip = mesh(new THREE.BoxGeometry(0.012, 0.022, 0.005), mat('#a9adb3', 0.3, { metalness: 0.8 }), 0, h / 2 + 0.012, 0)
+  card.add(holder, print, clip); bits.push(card)
+  return bits
+}
+
 /** Glasses, cap, bag and ID card, each with the bone that carries it. */
 export function extras(id: string, look: Look, body: THREE.BufferGeometry, head: THREE.BufferGeometry) {
   const out: { bone: 'Head' | 'Spine2'; at: THREE.Object3D }[] = []
@@ -156,7 +249,7 @@ export function extras(id: string, look: Look, body: THREE.BufferGeometry, head:
     } else {
       const w = rx * 0.86, peak = new THREE.PlaneGeometry(1, 1, 20, 8), q = peak.attributes.position
       for (let k = 0; k < q.count; k++) { const u = q.getX(k) * 2, v = q.getY(k) + 0.5, edge = Math.sqrt(1 - Math.min(1, u * u * 0.97)); q.setXYZ(k, u * w, -0.016 * v - 0.022 * u * u, rz * (0.985 * Math.sqrt(1 - Math.min(0.99, (u * w / rx) ** 2)) - 0.03) + v * 0.072 * Math.sqrt(edge)) }
-      peak.computeVertexNormals(); add('Head', hat, mesh(peak, cloth, cx, base + 0.008, cz), mesh(new THREE.SphereGeometry(0.007, 10, 8), cloth, cx, base + tall, cz))
+      peak.computeVertexNormals(); add('Head', hat, mesh(peak, cloth, cx, base + 0.003, cz), mesh(new THREE.SphereGeometry(0.007, 10, 8), cloth, cx, base + tall, cz))
     }
   }
   const top = f.shoulder, front = f.chest.front, back = f.chest.back
@@ -168,17 +261,26 @@ export function extras(id: string, look: Look, body: THREE.BufferGeometry, head:
     for (const s of [-1, 1]) { const side = reach(f, s * 0.13, top - 0.3, 1); bits.push(strap([[s * 0.085, top - 0.1, back], crest(s * 0.105, 0.004), hug(s * 0.115, top - 0.07, 1), hug(s * 0.125, top - 0.15, 1), hug(s * 0.135, top - 0.23, 1), [s * 0.165, top - 0.32, (side + back) / 2], [s * 0.11, top - 0.4, back]], dark, 0.011)) }
     add('Spine2', ...bits)
   } else if (look.bag === 'sling') {
-    const cloth = mat(accent, 0.9), mid = (front + back) / 2, hip = top - 0.46
-    add('Spine2', strap([crest(-0.09, 0.004), hug(-0.06, top - 0.08, 1), hug(0, top - 0.17, 1), hug(0.06, top - 0.27, 1), hug(0.11, top - 0.36, 1), [0.185, hip, mid + 0.04], [0.185, hip, mid - 0.05], hug(0.1, top - 0.34, -1), hug(0.02, top - 0.2, -1), hug(-0.06, top - 0.08, -1), crest(-0.09, 0.004)], cloth, 0.009), mesh(new RoundedBoxGeometry(0.07, 0.17, 0.23, 3, 0.03), cloth, 0.205, hip - 0.08, mid))
+    const cloth = mat(accent, 0.9), dark = mat(new THREE.Color(accent).lerp(new THREE.Color('#0c0d10'), 0.55), 0.9), mid = (front + back) / 2, hip = top - 0.46
+    // The pouch rests against the side of the hip, wherever this character's clothes end
+    let side = 0.12
+    for (let k = 0; k < f.points.length; k += 3) if (Math.abs(f.points[k + 1] - (hip - 0.07)) < 0.07 && Math.abs(f.points[k + 2] - mid) < 0.09 && f.points[k] < 0.23) side = Math.max(side, f.points[k])
+    const x = side + 0.022
+    // A flat strap from the left shoulder across the chest and the back down to the pouch
+    const at = surface([body, head]), start = crest(-0.085, 0.004)
+    const down = (way: 1 | -1) => {
+      const path = Array.from({ length: 17 }, (_, k) => {
+        const t = k / 16, px = -0.085 + (x + 0.085) * t, y = start[1] - 0.012 - (start[1] - 0.012 - hip) * t, z = at(px, y, way)
+        return z === null ? null : new THREE.Vector3(px, y, z + way * 0.007)
+      }).filter((q): q is THREE.Vector3 => !!q)
+      taut(path, way)
+      return path
+    }
+    const over = new THREE.Vector3(...(start as [number, number, number])), end = new THREE.Vector3(x, hip - 0.02, mid)
+    const band = mat(accent, 0.9, { side: THREE.DoubleSide })
+    add('Spine2', ribbon([over, ...down(1), end], 0.026, band), ribbon([over, ...down(-1), end], 0.026, band), mesh(new RoundedBoxGeometry(0.05, 0.14, 0.2, 4, 0.024), cloth, x + 0.004, hip - 0.065, mid), mesh(new RoundedBoxGeometry(0.056, 0.06, 0.204, 3, 0.012), dark, x + 0.005, hip - 0.025, mid), mesh(new RoundedBoxGeometry(0.004, 0.006, 0.16, 1, 0.002), mat('#a9adb3', 0.3, { metalness: 0.8 }), x + 0.031, hip - 0.085, mid))
   }
-  if (look.card === 'card') {
-    const ribbon = mat('#1f4fa0', 0.7), y = f.eye.y - 0.46, z = f.chest.low + 0.012
-    const card = mesh(new RoundedBoxGeometry(0.056, 0.084, 0.004, 2, 0.002), mat('#f6f7f8', 0.4), 0, y - 0.05, z)
-    const line = (h: number, c: string, w: number, at: number) => { const o = mesh(new THREE.PlaneGeometry(w, h), mat(c, 0.6), 0, y - 0.05 + at, z + 0.0026); o.castShadow = false; return o }
-    const bits: THREE.Object3D[] = [card, line(0.018, '#b3202c', 0.056, 0.033), line(0.03, '#8aa3bd', 0.025, 0.004), line(0.004, '#33373d', 0.036, -0.02), line(0.003, '#7b828a', 0.03, -0.028)]
-    for (const s of [-1, 1]) bits.push(strap([[s * 0.062, f.neck + 0.004, back + 0.05], [s * 0.068, f.neck + 0.003, (front + back) / 2 + 0.03], [s * 0.05, f.neck - 0.1, front + 0.004], [0, y - 0.005, z]], ribbon, 0.0045))
-    add('Spine2', ...bits)
-  }
+  if (look.card === 'card') add('Spine2', ...lanyard(f, body, head))
   for (const e of out) { e.at.applyMatrix4(LAID); e.at.updateMatrix() }
   return out
 }
